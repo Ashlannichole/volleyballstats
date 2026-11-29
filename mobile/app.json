@@ -16,6 +16,12 @@
       "bundleIdentifier": "com.ashlancunningham.stats",
       "config": {
         "usesNonExemptEncryption": false
+      },
+      "infoPlist": {
+        "UIApplicationSceneManifest": {
+          "UIApplicationSupportsMultipleScenes": false,
+          "UISceneConfigurations": {}
+        }
       }
     },
     "android": {

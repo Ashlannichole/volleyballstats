@@ -6,6 +6,9 @@
   "build": {
     "production": {
       "autoIncrement": true,
+      "cache": {
+        "disabled": true
+      },
       "ios": {
         "image": "latest"
       }
