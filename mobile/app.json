@@ -10,16 +10,11 @@
       "android"
     ],
     "icon": "./assets/icon.png",
-    "plugins": [
-      [
-        "expo-splash-screen",
-        {
-          "image": "./assets/splash-icon.png",
-          "resizeMode": "contain",
-          "backgroundColor": "#0a0f1e"
-        }
-      ]
-    ],
+    "splash": {
+      "image": "./assets/splash-icon.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#0a0f1e"
+    },
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ashlancunningham.stats",
