@@ -20,7 +20,14 @@
       "infoPlist": {
         "UIApplicationSceneManifest": {
           "UIApplicationSupportsMultipleScenes": false,
-          "UISceneConfigurations": {}
+          "UISceneConfigurations": {
+            "UIWindowSceneSessionRoleApplication": [
+              {
+                "UISceneConfigurationName": "Default Configuration",
+                "UISceneDelegateClassName": "AppDelegate"
+              }
+            ]
+          }
         }
       }
     },
