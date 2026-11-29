@@ -35,6 +35,13 @@
     "web": {
       "favicon": "./assets/favicon.png"
     },
+    "plugins": [
+      ["expo-build-properties", {
+        "ios": {
+          "deploymentTarget": "16.0"
+        }
+      }]
+    ],
     "extra": {
       "eas": {
         "projectId": "06f0f86f-ecc8-491d-8264-2b088b8f67c1"
