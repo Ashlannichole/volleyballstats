@@ -7,6 +7,7 @@ import {
   BackHandler,
   Platform,
   ActivityIndicator,
+  Linking,
 } from 'react-native';
 import { WebView } from 'react-native-webview';
 import { SafeAreaView, SafeAreaProvider } from 'react-native-safe-area-context';
@@ -50,15 +51,18 @@ export default function App() {
     webviewRef.current?.reload();
   }
 
-  // Open external links in the system browser
+  // Keep navigation inside the app; open everything else in Safari
   const onShouldStartLoadWithRequest = useCallback((req) => {
+    if (!req.isTopFrame) return true;
     if (req.url.startsWith('about:') || req.url.startsWith('blob:')) return true;
     try {
       const { hostname } = new URL(req.url);
-      return hostname === 'volleyballstats-virid.vercel.app';
+      if (hostname === 'volleyballstats-virid.vercel.app') return true;
     } catch {
       return false;
     }
+    Linking.openURL(req.url).catch(() => {});
+    return false;
   }, []);
 
   const Webview = (
