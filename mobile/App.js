@@ -52,12 +52,13 @@ export default function App() {
 
   // Open external links in the system browser
   const onShouldStartLoadWithRequest = useCallback((req) => {
-    const isInternal =
-      req.url === APP_URL ||
-      req.url.startsWith(APP_URL) ||
-      req.url.startsWith('about:') ||
-      req.url.startsWith('blob:');
-    return isInternal;
+    if (req.url.startsWith('about:') || req.url.startsWith('blob:')) return true;
+    try {
+      const { hostname } = new URL(req.url);
+      return hostname === 'volleyballstats-virid.vercel.app';
+    } catch {
+      return false;
+    }
   }, []);
 
   const Webview = (
