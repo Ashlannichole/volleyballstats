@@ -23,8 +23,7 @@
           "UISceneConfigurations": {
             "UIWindowSceneSessionRoleApplication": [
               {
-                "UISceneConfigurationName": "Default Configuration",
-                "UISceneDelegateClassName": "AppDelegate"
+                "UISceneConfigurationName": "Default Configuration"
               }
             ]
           }
