@@ -10,7 +10,6 @@
       "android"
     ],
     "icon": "./assets/icon.png",
-    "newArchEnabled": false,
     "ios": {
       "supportsTablet": true,
       "bundleIdentifier": "com.ashlancunningham.stats",
