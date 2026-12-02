@@ -72,7 +72,7 @@ function SessionDetail({
     session.scrimmages.some(s => s[p.id] && (
       s[p.id].kills + s[p.id].digs + s[p.id].attackAttempts + s[p.id].attackErrors +
       s[p.id].aces + s[p.id].settingAssists + s[p.id].passAttempts +
-      s[p.id].serveAttempts > 0
+      s[p.id].serveAttempts + s[p.id].serveErrors + s[p.id].soloBlocks + s[p.id].blockAssists > 0
     ))
   )
 
@@ -117,7 +117,7 @@ function SessionDetail({
       )}
 
       {session.drillType === 'team_game' && session.teamGame ? (
-        /* Team drill: just the teams and who won, no per-player stats */
+        /* Team drill: the teams, who won, and each girl's own stats */
         <div className="space-y-3 mb-5">
           <div className={`grid gap-3 ${session.teamGame.teams.length <= 2 ? 'grid-cols-1' : 'grid-cols-1 sm:grid-cols-2'}`}>
             {session.teamGame.teams.map((team, i) => {
@@ -142,6 +142,39 @@ function SessionDetail({
           </div>
           {session.teamGame.winningTeamIndex === null && (
             <p className="text-gray-500 text-xs text-center">No winner recorded for this drill.</p>
+          )}
+          {displayPlayers.length > 0 && (
+            <div className="overflow-x-auto">
+              <table className="w-full text-sm min-w-[480px]">
+                <thead>
+                  <tr className="text-gray-500 text-xs">
+                    <th className="text-left py-1 pr-3">Player</th>
+                    <th className="text-center px-2">K</th>
+                    <th className="text-center px-2">E</th>
+                    <th className="text-center px-2">D</th>
+                    <th className="text-center px-2">A</th>
+                    <th className="text-center px-2">SE</th>
+                    <th className="text-center px-2">BS</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {displayPlayers.map(p => {
+                    const s = totalStats(session, p.id)
+                    return (
+                      <tr key={p.id} className="border-t border-white/5">
+                        <td className="py-2 pr-3 text-white font-medium truncate max-w-[100px]">{p.name}</td>
+                        <td className="text-center px-2 text-green-400 font-semibold">{s.kills}</td>
+                        <td className="text-center px-2 text-red-400">{s.attackErrors}</td>
+                        <td className="text-center px-2 text-cyan-400">{s.digs}</td>
+                        <td className="text-center px-2 text-yellow-400">{s.aces}</td>
+                        <td className="text-center px-2 text-orange-400">{s.serveErrors}</td>
+                        <td className="text-center px-2 text-vr-400">{s.soloBlocks}</td>
+                      </tr>
+                    )
+                  })}
+                </tbody>
+              </table>
+            </div>
           )}
         </div>
       ) : session.drillType === 'zero_vs_eighteen' && session.zeroVsEighteen ? (
