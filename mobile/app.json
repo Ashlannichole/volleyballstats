@@ -16,18 +16,7 @@
       "config": {
         "usesNonExemptEncryption": false
       },
-      "infoPlist": {
-        "UIApplicationSceneManifest": {
-          "UIApplicationSupportsMultipleScenes": false,
-          "UISceneConfigurations": {
-            "UIWindowSceneSessionRoleApplication": [
-              {
-                "UISceneConfigurationName": "Default Configuration"
-              }
-            ]
-          }
-        }
-      }
+      "infoPlist": {}
     },
     "android": {
       "package": "com.ashlancunningham.stats",
