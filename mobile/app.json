@@ -4,7 +4,7 @@
     "slug": "court-scope",
     "version": "1.0.0",
     "orientation": "portrait",
-    "userInterfaceStyle": "automatic",
+    "userInterfaceStyle": "light",
     "platforms": [
       "ios",
       "android"
@@ -41,11 +41,15 @@
       "favicon": "./assets/favicon.png"
     },
     "plugins": [
-      ["expo-build-properties", {
-        "ios": {
-          "deploymentTarget": "17.0"
+      [
+        "expo-build-properties",
+        {
+          "ios": {
+            "deploymentTarget": "17.0"
+          }
         }
-      }]
+      ],
+      "expo-status-bar"
     ],
     "extra": {
       "eas": {
