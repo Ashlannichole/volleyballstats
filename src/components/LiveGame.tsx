@@ -202,6 +202,11 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
   // Starting rotation snapshot for the current set — used for "Restart" lineup option
   const [setStartRotation, setSetStartRotation] = useState<(string | null)[] | null>(null)
 
+  // One starting-lineup snapshot per set, parallel to `sets` — saved onto the
+  // Match so coaches can later see what lineup they ran against a given
+  // opponent, and who performed best with it.
+  const [lineupHistory, setLineupHistory] = useState<(string | null)[][]>([])
+
   // Pool vs bracket classification for match saves
   const [matchType, setMatchType] = useState<'pool' | 'bracket' | null>(null)
 
@@ -751,19 +756,24 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
   // lineup) after advancing to the new set.
   function goToNextSet(lineupChoice: 'keep' | 'clear' | 'restart' | SavedLineup) {
     nextSet()
+    let newStart: (string | null)[]
     if (lineupChoice === 'clear') {
-      setRotation([null, null, null, null, null, null])
+      newStart = [null, null, null, null, null, null]
+      setRotation(newStart)
       setSetStartRotation(null)
     } else if (lineupChoice === 'restart') {
-      const snap = setStartRotation ?? [null, null, null, null, null, null]
-      setRotation([...snap])
-      setSetStartRotation([...snap])
+      newStart = setStartRotation ? [...setStartRotation] : [null, null, null, null, null, null]
+      setRotation([...newStart])
+      setSetStartRotation([...newStart])
     } else if (lineupChoice === 'keep') {
-      setSetStartRotation([...rotation])
+      newStart = [...rotation]
+      setSetStartRotation(newStart)
     } else {
-      setRotation([...lineupChoice.slots])
-      setSetStartRotation([...lineupChoice.slots])
+      newStart = [...lineupChoice.slots]
+      setRotation(newStart)
+      setSetStartRotation(newStart)
     }
+    setLineupHistory(prev => [...prev, newStart])
     setDsInheritedSlots({})
     setShowSetLineupChoice(false)
   }
@@ -819,6 +829,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     }
     setRotation([...preLineup])
     setSetStartRotation([...preLineup])
+    setLineupHistory([[...preLineup]])
     setSets([buildSetStats(players)])
     setHistory([])
     setServeLocked(weAreServing === true)
@@ -965,6 +976,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
         sets,
         notes: '',
         setScores: allSetScores,
+        lineups: lineupHistory,
         ...(matchType ? { matchType } : {}),
       })
     }
@@ -984,6 +996,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     setCompletedSetScores([])
     setRotation([null,null,null,null,null,null])
     setPreLineup([null,null,null,null,null,null])
+    setLineupHistory([])
     setHistory([])
     setPositionOverrides({})
     setDsInheritedSlots({})
