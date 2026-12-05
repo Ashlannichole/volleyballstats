@@ -52,6 +52,7 @@ export interface Match {
   sets: SetStats[]
   notes: string
   setScores?: { our: number; their: number }[]
+  matchType?: 'pool' | 'bracket'
 }
 
 export const EMPTY_STATS = (): PlayerStats => ({

@@ -139,6 +139,7 @@ interface Snapshot {
   serveLocked: boolean
   awaitingReceive: boolean
   positionOverrides: Record<string, Position>
+  dsInheritedSlots: Record<string, number>
 }
 
 const ZVE_SCORE_GOAL = 25
@@ -192,6 +193,17 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
   // rest of THIS live game only; the roster itself is never touched.
   const [positionOverrides, setPositionOverrides] = useState<Record<string, Position>>({})
   const [positionPickerFor, setPositionPickerFor] = useState<string | null>(null)
+
+  // DS defensive slot inheritance: when a DS subs in for a setter/opposite/middle
+  // in the back row, they should display at that player's defensive position (P1 or P5)
+  // rather than always defaulting to their own base slot (P6).
+  const [dsInheritedSlots, setDsInheritedSlots] = useState<Record<string, number>>({})
+
+  // Starting rotation snapshot for the current set — used for "Restart" lineup option
+  const [setStartRotation, setSetStartRotation] = useState<(string | null)[] | null>(null)
+
+  // Pool vs bracket classification for match saves
+  const [matchType, setMatchType] = useState<'pool' | 'bracket' | null>(null)
 
   // Spectator link (Pro only, match mode only)
   const [spectatorCode, setSpectatorCode]   = useState<string | null>(null)
@@ -271,7 +283,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     if (spectatorCode && gameStarted && !practiceMode) {
       pushSpectatorState(spectatorCode)
     }
-  }, [ourScore, theirScore, rotation, weAreServing, currentSet])
+  }, [ourScore, theirScore, rotation, weAreServing, currentSet, pushSpectatorState])
 
   // Auto-dismiss streak celebration
   useEffect(() => {
@@ -299,7 +311,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     if (spectatorCode && gameStarted && !practiceMode && lastTimeout) {
       pushSpectatorState(spectatorCode)
     }
-  }, [lastTimeout])
+  }, [lastTimeout, pushSpectatorState])
 
   // Auto set-end: deciding set plays to 15, all others to 25 — doesn't apply
   // to 0 vs 18, which has its own win condition (25 points or 7 errors).
@@ -387,7 +399,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
   // Save current state before any mutation so we can undo it
   function snapshot() {
     setHistory(prev => [...prev.slice(-19), {
-      sets, ourScore, theirScore, weAreServing, rotation, servingRun, serveLocked, awaitingReceive, positionOverrides
+      sets, ourScore, theirScore, weAreServing, rotation, servingRun, serveLocked, awaitingReceive, positionOverrides, dsInheritedSlots
     }])
   }
 
@@ -404,6 +416,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
       setServeLocked(snap.serveLocked)
       setAwaitingReceive(snap.awaitingReceive)
       setPositionOverrides(snap.positionOverrides)
+      setDsInheritedSlots(snap.dsInheritedSlots)
       return prev.slice(0, -1)
     })
   }
@@ -734,15 +747,24 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     setLastAutoAssist(null)
   }
 
-  // Applies the coach's lineup choice (kept from last set / cleared / a saved
+  // Applies the coach's lineup choice (kept / restarted / cleared / a saved
   // lineup) after advancing to the new set.
-  function goToNextSet(lineupChoice: 'keep' | 'clear' | SavedLineup) {
+  function goToNextSet(lineupChoice: 'keep' | 'clear' | 'restart' | SavedLineup) {
     nextSet()
     if (lineupChoice === 'clear') {
       setRotation([null, null, null, null, null, null])
-    } else if (lineupChoice !== 'keep') {
+      setSetStartRotation(null)
+    } else if (lineupChoice === 'restart') {
+      const snap = setStartRotation ?? [null, null, null, null, null, null]
+      setRotation([...snap])
+      setSetStartRotation([...snap])
+    } else if (lineupChoice === 'keep') {
+      setSetStartRotation([...rotation])
+    } else {
       setRotation([...lineupChoice.slots])
+      setSetStartRotation([...lineupChoice.slots])
     }
+    setDsInheritedSlots({})
     setShowSetLineupChoice(false)
   }
 
@@ -751,6 +773,25 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     const outPlayer = players.find(p => p.id === outPlayerId)
     const inPlayer  = players.find(p => p.id === inPlayerId)
     const isLiberoSub = outPlayer?.position === 'libero' || inPlayer?.position === 'libero'
+
+    // DS inherits the defensive display slot of whoever they're replacing in
+    // the back row, so e.g. a DS covering for OPP shows at right back (P1)
+    // instead of always defaulting to middle back (P6).
+    setDsInheritedSlots(prev => {
+      const next = { ...prev }
+      // Clear override for the player leaving the court
+      if (outPlayerId) delete next[outPlayerId]
+      // Set override for the incoming DS if they're replacing a back-row player
+      // whose base defensive slot differs from the DS default (P6)
+      if (inPlayer?.position === 'ds' && outPlayer && !FRONT_ROW_SLOTS.has(outSlot)) {
+        const outBase = getBaseSlot(effectivePosition(outPlayer), false)
+        const dsBase  = getBaseSlot('ds', false) // = 5 (P6)
+        if (outBase !== null && outBase !== dsBase) {
+          next[inPlayerId] = outBase
+        }
+      }
+      return next
+    })
 
     assignPlayerToSlot(outSlot, inPlayerId)
 
@@ -777,6 +818,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
       if (!opponent.trim() || players.length === 0 || weAreServing === null) return
     }
     setRotation([...preLineup])
+    setSetStartRotation([...preLineup])
     setSets([buildSetStats(players)])
     setHistory([])
     setServeLocked(weAreServing === true)
@@ -923,6 +965,7 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
         sets,
         notes: '',
         setScores: allSetScores,
+        ...(matchType ? { matchType } : {}),
       })
     }
     setGameStarted(false)
@@ -943,6 +986,9 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     setPreLineup([null,null,null,null,null,null])
     setHistory([])
     setPositionOverrides({})
+    setDsInheritedSlots({})
+    setSetStartRotation(null)
+    setMatchType(null)
     setSubCount(0)
     setLiberoPair(null)
     setScoreRun(null)
@@ -974,7 +1020,10 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
     rotation.forEach((playerId, trueSlot) => {
       if (!playerId) return
       const player = players.find(p => p.id === playerId)
-      const base = player ? getBaseSlot(effectivePosition(player), FRONT_ROW_SLOTS.has(trueSlot)) : null
+      // DS inherits the defensive slot of whoever they replaced (if set)
+      const base = dsInheritedSlots[playerId] !== undefined
+        ? dsInheritedSlots[playerId]
+        : player ? getBaseSlot(effectivePosition(player), FRONT_ROW_SLOTS.has(trueSlot)) : null
       const gridSlot = base !== null ? base : trueSlot
       displaySlots[gridSlot] = trueSlot
     })
@@ -1106,6 +1155,23 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
                 value={tournament}
                 onChange={e => setTournament(e.target.value)}
               />
+            </div>
+
+            {/* Match type */}
+            <div>
+              <label className="block text-gray-300 text-sm mb-1.5">Match Type <span className="text-gray-500">(optional)</span></label>
+              <div className="grid grid-cols-2 gap-2">
+                {(['pool', 'bracket'] as const).map(t => (
+                  <button key={t} onClick={() => setMatchType(matchType === t ? null : t)}
+                    className={`tap-btn py-2.5 rounded-xl font-semibold text-sm border transition-colors ${
+                      matchType === t
+                        ? t === 'pool' ? 'bg-pb-700 border-pb-500 text-white' : 'bg-vr-700 border-vr-500 text-white'
+                        : 'bg-navy-700 border-white/10 text-gray-400'
+                    }`}>
+                    {t === 'pool' ? '🌊 Pool Play' : '🏆 Bracket Play'}
+                  </button>
+                ))}
+              </div>
             </div>
 
             {/* Opponent */}
@@ -2133,6 +2199,12 @@ export default function LiveGame({ players, onSaveMatch, onGameStartedChange, is
                 className="tap-btn w-full py-3 rounded-xl bg-vr-600 text-white font-bold text-sm">
                 Keep Current Lineup
               </button>
+              {setStartRotation && (
+                <button onClick={() => goToNextSet('restart')}
+                  className="tap-btn w-full py-3 rounded-xl bg-pb-700 border border-pb-500/50 text-white font-bold text-sm">
+                  Restart — Use This Set's Starting Lineup
+                </button>
+              )}
               <button onClick={() => goToNextSet('clear')}
                 className="tap-btn w-full py-3 rounded-xl border border-white/20 text-gray-300 font-semibold text-sm">
                 Clear Lineup — Start Fresh

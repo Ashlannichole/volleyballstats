@@ -87,7 +87,18 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
             >
               <div className="flex-1">
                 <p className="text-white font-bold text-lg">{match.opponent}</p>
-                <p className="text-gray-400 text-sm">{match.date} · {match.sets.length} set{match.sets.length !== 1 ? 's' : ''}</p>
+                <div className="flex items-center gap-2">
+                  <p className="text-gray-400 text-sm">{match.date} · {match.sets.length} set{match.sets.length !== 1 ? 's' : ''}</p>
+                  {match.matchType && (
+                    <span className={`text-xs font-bold px-1.5 py-0.5 rounded-md ${
+                      match.matchType === 'pool'
+                        ? 'bg-pb-900/40 border border-pb-600/40 text-pb-300'
+                        : 'bg-yellow-900/30 border border-yellow-600/30 text-yellow-300'
+                    }`}>
+                      {match.matchType === 'pool' ? 'Pool' : 'Bracket'}
+                    </span>
+                  )}
+                </div>
               </div>
               {(() => {
                 const w = Number(match.ourScore)
