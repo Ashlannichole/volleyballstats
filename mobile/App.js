@@ -8,18 +8,9 @@ export default function App() {
   return (
     <View style={styles.fill}>
       <WebView
-        source={{ uri: APP_URL }}
+        source={{ html: '<html><body style="background:white;display:flex;align-items:center;justify-content:center;height:100vh"><h1 style="color:green;font-size:48px;text-align:center">WebView Works!</h1></body></html>' }}
         style={styles.fill}
         javaScriptEnabled
-        domStorageEnabled
-        onError={(e) => console.log('WebView error:', e.nativeEvent)}
-        onHttpError={(e) => console.log('HTTP error:', e.nativeEvent.statusCode)}
-        onLoad={() => console.log('Loaded')}
-        renderError={(errorName) => (
-          <View style={styles.errorBox}>
-            <Text style={styles.errorText}>Load error: {errorName}</Text>
-          </View>
-        )}
       />
     </View>
   );
