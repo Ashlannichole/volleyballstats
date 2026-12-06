@@ -5,6 +5,12 @@ import { EMPTY_STATS } from '../types'
 
 import { SEED_MATCHES } from '../utils/seedData'
 
+const POSITION_NUMS = ['P1', 'P2', 'P3', 'P4', 'P5', 'P6']
+
+function opponentKey(name: string) {
+  return name.trim().toLowerCase()
+}
+
 interface Props {
   matches: Match[]
   players: Player[]
@@ -25,6 +31,42 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
 
   function totalStats(match: Match, playerId: string) {
     return match.sets.reduce((acc, s) => mergeStats(acc, s[playerId] ?? EMPTY_STATS()), EMPTY_STATS())
+  }
+
+  // Other saved matches against the same opponent (name matched loosely),
+  // most recent first — so a coach can see what's worked before against a
+  // team they're facing again.
+  function pastMatchups(match: Match): Match[] {
+    const key = opponentKey(match.opponent)
+    if (!key) return []
+    return matches
+      .filter(m => m.id !== match.id && opponentKey(m.opponent) === key)
+      .sort((a, b) => b.date.localeCompare(a.date))
+  }
+
+  // Who led this match in each category, for a quick "who performed best" read.
+  function topPerformers(match: Match) {
+    const rows = players.map(p => ({ player: p, stats: totalStats(match, p.id) }))
+    const leader = (key: 'kills' | 'digs' | 'aces') => {
+      const sorted = [...rows].sort((a, b) => b.stats[key] - a.stats[key])
+      return sorted[0] && sorted[0].stats[key] > 0 ? sorted[0] : null
+    }
+    const passers = rows.filter(r => r.stats.passAttempts > 0)
+    const byPass = passers.length
+      ? [...passers].sort((a, b) =>
+          (b.stats.passRatingTotal / b.stats.passAttempts) - (a.stats.passRatingTotal / a.stats.passAttempts))[0]
+      : null
+    return { kills: leader('kills'), digs: leader('digs'), aces: leader('aces'), pass: byPass }
+  }
+
+  function lineupNames(slots: (string | null)[] | undefined): string {
+    if (!slots) return ''
+    return slots
+      .map((id, i) => {
+        const p = id ? players.find(pl => pl.id === id) : null
+        return `${POSITION_NUMS[i]} ${p ? p.name : '—'}`
+      })
+      .join(' · ')
   }
 
   function openEdit(match: Match) {
@@ -146,6 +188,68 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
                   </button>
                 </div>
 
+                {/* Past matchups vs this same opponent — lineup + who performed best */}
+                {(() => {
+                  const past = pastMatchups(match)
+                  if (past.length === 0) return null
+                  return (
+                    <details className="mb-4" open>
+                      <summary className="text-vr-300 text-sm font-bold cursor-pointer mb-2">
+                        📋 Past Matchups vs {match.opponent} ({past.length})
+                      </summary>
+                      <div className="space-y-2">
+                        {past.map(m => {
+                          const perf = topPerformers(m)
+                          const w = Number(m.ourScore), l = Number(m.theirScore)
+                          return (
+                            <div key={m.id} className="bg-navy-800 border border-white/10 rounded-xl p-3">
+                              <div className="flex items-center justify-between mb-1.5">
+                                <p className="text-gray-400 text-xs">{m.date}</p>
+                                <p className={`text-sm font-bold ${w > l ? 'text-green-400' : w < l ? 'text-red-400' : 'text-gray-400'}`}>
+                                  {w}–{l}
+                                </p>
+                              </div>
+                              {m.lineups && m.lineups.length > 0 ? (
+                                <div className="space-y-0.5 mb-2">
+                                  {m.lineups.map((slots, i) => (
+                                    <p key={i} className="text-gray-500 text-[11px]">
+                                      <span className="text-gray-600">S{i + 1}:</span> {lineupNames(slots)}
+                                    </p>
+                                  ))}
+                                </div>
+                              ) : (
+                                <p className="text-gray-600 text-[11px] italic mb-2">Lineup not recorded (older match)</p>
+                              )}
+                              <div className="flex flex-wrap gap-1.5">
+                                {perf.kills && (
+                                  <span className="text-[11px] bg-green-900/30 border border-green-700/30 rounded-lg px-2 py-0.5 text-green-300">
+                                    🔪 {perf.kills.player.name} ({perf.kills.stats.kills}K)
+                                  </span>
+                                )}
+                                {perf.digs && (
+                                  <span className="text-[11px] bg-cyan-900/30 border border-cyan-700/30 rounded-lg px-2 py-0.5 text-cyan-300">
+                                    🛡️ {perf.digs.player.name} ({perf.digs.stats.digs}D)
+                                  </span>
+                                )}
+                                {perf.aces && (
+                                  <span className="text-[11px] bg-yellow-900/20 border border-yellow-700/20 rounded-lg px-2 py-0.5 text-yellow-300">
+                                    🎯 {perf.aces.player.name} ({perf.aces.stats.aces}A)
+                                  </span>
+                                )}
+                                {perf.pass && (
+                                  <span className="text-[11px] bg-pb-900/20 border border-pb-700/20 rounded-lg px-2 py-0.5 text-pb-300">
+                                    🙌 {perf.pass.player.name} ({passAvg(perf.pass.stats)} PA)
+                                  </span>
+                                )}
+                              </div>
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </details>
+                  )
+                })()}
+
                 <div className="overflow-x-auto mb-4">
                   <table className="w-full text-sm min-w-[520px]">
                     <thead>
@@ -228,6 +332,9 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
                   {match.sets.map((setStats, i) => (
                     <div key={i} className="mb-3">
                       <p className="text-gray-400 text-xs font-bold mb-1">Set {i + 1}</p>
+                      {match.lineups?.[i] && (
+                        <p className="text-gray-500 text-[11px] mb-1.5">{lineupNames(match.lineups[i])}</p>
+                      )}
                       <div className="overflow-x-auto">
                         <table className="w-full text-xs min-w-[520px]">
                           <thead>

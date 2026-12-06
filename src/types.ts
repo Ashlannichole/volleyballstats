@@ -53,6 +53,10 @@ export interface Match {
   notes: string
   setScores?: { our: number; their: number }[]
   matchType?: 'pool' | 'bracket'
+  // The starting lineup for each set, in rotation-slot order (index 0 = P1 /
+  // server). Same shape as SavedLineup.slots. Absent on matches saved before
+  // this was tracked. One entry per set, parallel to `sets`.
+  lineups?: (string | null)[][]
 }
 
 export const EMPTY_STATS = (): PlayerStats => ({
