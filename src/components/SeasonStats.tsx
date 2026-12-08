@@ -21,17 +21,47 @@ interface Props {
 
 type View = 'overview' | 'progress' | 'players' | 'awards'
 
-// Group matches by tournament name (falls back to date string)
+const DAY_MS = 24 * 60 * 60 * 1000
+
+// Group matches by tournament name — case/whitespace-insensitive, so
+// "Winter Classic" and "winter classic " on different days of the same
+// weekend still land in one report instead of splitting by day. Matches with
+// no tournament name fall back to date-based clusters, merging consecutive
+// days (<= 1 day apart) into a single group so an unnamed back-to-back
+// weekend tournament is still one report rather than one per day.
 function groupByTournament(matches: Match[]): { name: string; matches: Match[] }[] {
-  const map = new Map<string, Match[]>()
+  const named = new Map<string, { name: string; matches: Match[] }>()
+  const unnamed: Match[] = []
+
   for (const m of matches) {
-    const key = m.tournament?.trim() || m.date
-    if (!map.has(key)) map.set(key, [])
-    map.get(key)!.push(m)
+    const trimmed = m.tournament?.trim()
+    if (trimmed) {
+      const key = trimmed.toLowerCase()
+      if (!named.has(key)) named.set(key, { name: trimmed, matches: [] })
+      named.get(key)!.matches.push(m)
+    } else {
+      unnamed.push(m)
+    }
   }
-  // Sort by earliest match date within each tournament
-  return Array.from(map.entries())
-    .map(([name, ms]) => ({ name, matches: ms.sort((a, b) => a.date.localeCompare(b.date)) }))
+
+  unnamed.sort((a, b) => a.date.localeCompare(b.date))
+  const clusters: Match[][] = []
+  for (const m of unnamed) {
+    const last = clusters[clusters.length - 1]
+    const lastMatch = last?.[last.length - 1]
+    if (lastMatch && new Date(m.date).getTime() - new Date(lastMatch.date).getTime() <= DAY_MS) {
+      last.push(m)
+    } else {
+      clusters.push([m])
+    }
+  }
+  const dateGroups = clusters.map(ms => {
+    const first = ms[0].date, last = ms[ms.length - 1].date
+    return { name: first === last ? first : `${first} – ${last}`, matches: ms }
+  })
+
+  return [...named.values(), ...dateGroups]
+    .map(g => ({ name: g.name, matches: [...g.matches].sort((a, b) => a.date.localeCompare(b.date)) }))
     .sort((a, b) => a.matches[0].date.localeCompare(b.matches[0].date))
 }
 
