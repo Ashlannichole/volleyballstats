@@ -199,6 +199,18 @@ export interface SavedLineup {
   slots: (string | null)[]
 }
 
+// A coach's written recap for one tournament — the placement/record and the
+// "went well" / "needs work" notes she writes herself, not derived from
+// stats. Keyed by the same tournament name SeasonStats groups matches by
+// (falls back to a match's date when `tournament` wasn't filled in).
+export interface TournamentReview {
+  id: string
+  tournament: string
+  finish: string
+  wentWell: string
+  needsWork: string
+}
+
 export const POSITION_LABELS: Record<Position, string> = {
   setter: 'S',
   outside: 'OH',

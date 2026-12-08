@@ -1,9 +1,10 @@
 import { useState } from 'react'
-import type { Match, Player, PlayerStats, PracticeSession, PlayerNote } from '../types'
+import type { Match, Player, PlayerStats, PracticeSession, PlayerNote, TournamentReview } from '../types'
 import { aggregatePlayerStats, buildTeamSummary, killPct, passAvg, hittingPct, mergeStats } from '../utils/statsHelpers'
 import { EMPTY_STATS, POSITION_LABELS, POSITION_COLORS } from '../types'
 import { LockedSection } from './UpgradePrompt'
 import PlayerReport from './PlayerReport'
+import TournamentReportView from './TournamentReportView'
 
 interface Props {
   matches: Match[]
@@ -12,6 +13,8 @@ interface Props {
   notes?: PlayerNote[]
   onAddNote?: (playerId: string, text: string) => void
   onDeleteNote?: (id: string) => void
+  tournamentReviews?: TournamentReview[]
+  onSaveTournamentReview?: (review: Omit<TournamentReview, 'id'> & { id?: string }) => void
   isPro?: boolean
   onUpgrade?: () => void
 }
@@ -69,9 +72,10 @@ function Sparkline({ values, color = '#5ab3d0' }: { values: number[]; color?: st
   )
 }
 
-export default function SeasonStats({ matches, players, practices = [], notes = [], onAddNote, onDeleteNote, isPro = false, onUpgrade }: Props) {
+export default function SeasonStats({ matches, players, practices = [], notes = [], onAddNote, onDeleteNote, tournamentReviews = [], onSaveTournamentReview, isPro = false, onUpgrade }: Props) {
   const [view, setView] = useState<View>(matches.length === 0 && practices.length > 0 ? 'players' : 'overview')
   const [selectedPlayer, setSelectedPlayer] = useState<Player | null>(null)
+  const [selectedTournament, setSelectedTournament] = useState<{ name: string; matches: Match[] } | null>(null)
 
   if (matches.length === 0 && practices.length === 0) {
     return (
@@ -93,6 +97,19 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
         onAddNote={text => onAddNote?.(selectedPlayer.id, text)}
         onDeleteNote={id => onDeleteNote?.(id)}
         onBack={() => setSelectedPlayer(null)}
+      />
+    )
+  }
+
+  if (selectedTournament) {
+    return (
+      <TournamentReportView
+        tournamentName={selectedTournament.name}
+        matches={selectedTournament.matches}
+        players={players}
+        review={tournamentReviews.find(r => r.tournament === selectedTournament.name)}
+        onSaveReview={r => onSaveTournamentReview?.(r)}
+        onBack={() => setSelectedTournament(null)}
       />
     )
   }
@@ -372,6 +389,10 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
                     <span className="text-gray-600">–</span>
                     <span className="text-red-400 font-black">{l}L</span>
                   </div>
+                  <button onClick={() => setSelectedTournament({ name: t.name, matches: t.matches })}
+                    className="tap-btn shrink-0 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-vr-900/50 border border-vr-600/40 text-vr-300">
+                    📋 Report
+                  </button>
                 </div>
 
                 {/* Match list */}
