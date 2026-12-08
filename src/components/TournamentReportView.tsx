@@ -59,6 +59,41 @@ function downloadBlob(blob: Blob, filename: string) {
   URL.revokeObjectURL(url)
 }
 
+// Safari/iOS (including the Court Scope WebView) routinely ignore `<a
+// download>` for blob: URLs — the tap is silently swallowed with no error.
+// The Web Share API's file-sharing is what actually works there (it hands
+// off to the native Share Sheet: Save to Files, AirDrop, Messages, etc.),
+// so we try that first and only fall back to the classic download link on
+// browsers that don't support sharing files (most desktop browsers).
+async function shareOrDownload(blob: Blob, filename: string, mimeType: string) {
+  try {
+    const file = new File([blob], filename, { type: mimeType })
+    const nav = navigator as Navigator & { canShare?: (data: { files: File[] }) => boolean; share?: (data: { files: File[]; title?: string }) => Promise<void> }
+    if (nav.canShare?.({ files: [file] }) && nav.share) {
+      await nav.share({ files: [file], title: filename })
+      return
+    }
+  } catch (err) {
+    // AbortError = the person cancelled the share sheet — not a failure.
+    if (err instanceof Error && err.name === 'AbortError') return
+  }
+  downloadBlob(blob, filename)
+}
+
+// Decodes a data: URL into a Blob synchronously (no fetch/await), so a
+// canvas export can still fire from inside the original tap's call stack —
+// Safari revokes "this came from a user gesture" status once you cross an
+// async boundary like canvas.toBlob()'s callback, which silently breaks
+// both downloads and navigator.share().
+function dataUrlToBlob(dataUrl: string): Blob {
+  const [header, base64] = dataUrl.split(',')
+  const mime = header.match(/:(.*?);/)?.[1] ?? 'application/octet-stream'
+  const binary = atob(base64)
+  const bytes = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i)
+  return new Blob([bytes], { type: mime })
+}
+
 function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
   if (!text) return ['']
   const words = text.split(/\s+/)
@@ -137,7 +172,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
         row.attackErrors, row.assists, row.digs, row.blocks].join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
-    downloadBlob(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_data.csv`)
+    shareOrDownload(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_data.csv`, 'text/csv')
   }
 
   function exportImage() {
@@ -289,9 +324,8 @@ export default function TournamentReportView({ tournamentName, matches, players,
       cells: [row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills, row.attackErrors, row.assists, row.digs, row.blocks],
     })))
 
-    canvas.toBlob(blob => {
-      if (blob) downloadBlob(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_report.png`)
-    }, 'image/png')
+    const blob = dataUrlToBlob(canvas.toDataURL('image/png'))
+    shareOrDownload(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_report.png`, 'image/png')
   }
 
   return (
