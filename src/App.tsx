@@ -4,6 +4,7 @@ import {
   loadPlayers, savePlayers, loadMatches, saveMatches, loadPractices, savePractices,
   loadPlayers2, savePlayers2, loadMatches2, saveMatches2, loadPractices2, savePractices2,
   loadPlayerNotes, savePlayerNotes, loadPlayerNotes2, savePlayerNotes2,
+  loadTournamentReviews, saveTournamentReviews, loadTournamentReviews2, saveTournamentReviews2,
 } from './utils/storage'
 import { loadTier } from './utils/tier'
 import type { Tier } from './utils/tier'
@@ -22,7 +23,7 @@ import AdBanner from './components/AdBanner'
 import Onboarding from './components/Onboarding'
 import { useUpgradeModal } from './components/UpgradePrompt'
 import Tools from './components/Tools'
-import type { PracticeSession, PlayerNote } from './types'
+import type { PracticeSession, PlayerNote, TournamentReview } from './types'
 
 type Tab = 'roster' | 'live' | 'history' | 'season' | 'tools'
 
@@ -48,12 +49,14 @@ export default function App() {
   const [matches,   setMatches]   = useState<Match[]>(loadMatches)
   const [practices, setPractices] = useState<PracticeSession[]>(loadPractices)
   const [playerNotes, setPlayerNotes] = useState<PlayerNote[]>(loadPlayerNotes)
+  const [tournamentReviews, setTournamentReviews] = useState<TournamentReview[]>(loadTournamentReviews)
 
   // Team 2 data (Pro only)
   const [players2,   setPlayers2]   = useState<Player[]>(loadPlayers2)
   const [matches2,   setMatches2]   = useState<Match[]>(loadMatches2)
   const [practices2, setPractices2] = useState<PracticeSession[]>(loadPractices2)
   const [playerNotes2, setPlayerNotes2] = useState<PlayerNote[]>(loadPlayerNotes2)
+  const [tournamentReviews2, setTournamentReviews2] = useState<TournamentReview[]>(loadTournamentReviews2)
 
   const isPro       = tier === 'pro'
   const activeTeam  = isPro ? (teamSettings.activeTeam ?? 1) : 1
@@ -64,10 +67,12 @@ export default function App() {
   const activeMatches   = activeTeam === 2 ? matches2   : matches
   const activePractices = activeTeam === 2 ? practices2 : practices
   const activePlayerNotes = activeTeam === 2 ? playerNotes2 : playerNotes
+  const activeTournamentReviews = activeTeam === 2 ? tournamentReviews2 : tournamentReviews
   const setActivePlayers   = activeTeam === 2 ? setPlayers2   : setPlayers
   const setActiveMatches   = activeTeam === 2 ? setMatches2   : setMatches
   const setActivePractices = activeTeam === 2 ? setPractices2 : setPractices
   const setActivePlayerNotes = activeTeam === 2 ? setPlayerNotes2 : setPlayerNotes
+  const setActiveTournamentReviews = activeTeam === 2 ? setTournamentReviews2 : setTournamentReviews
 
   function handleAddPlayerNote(playerId: string, text: string) {
     setActivePlayerNotes(prev => [...prev, { id: crypto.randomUUID(), playerId, date: new Date().toISOString().split('T')[0], text }])
@@ -75,6 +80,15 @@ export default function App() {
 
   function handleDeletePlayerNote(id: string) {
     setActivePlayerNotes(prev => prev.filter(n => n.id !== id))
+  }
+
+  // Upserts by tournament name — each tournament has at most one review.
+  function handleSaveTournamentReview(review: Omit<TournamentReview, 'id'> & { id?: string }) {
+    setActiveTournamentReviews(prev => {
+      const existing = prev.find(r => r.tournament === review.tournament)
+      if (existing) return prev.map(r => r.tournament === review.tournament ? { ...r, ...review } : r)
+      return [...prev, { ...review, id: crypto.randomUUID() }]
+    })
   }
 
   const activeTeamName = isPro
@@ -101,10 +115,12 @@ export default function App() {
   useEffect(() => { saveMatches(matches) },     [matches])
   useEffect(() => { savePractices(practices) }, [practices])
   useEffect(() => { savePlayerNotes(playerNotes) }, [playerNotes])
+  useEffect(() => { saveTournamentReviews(tournamentReviews) }, [tournamentReviews])
   useEffect(() => { savePlayers2(players2) },     [players2])
   useEffect(() => { saveMatches2(matches2) },     [matches2])
   useEffect(() => { savePractices2(practices2) }, [practices2])
   useEffect(() => { savePlayerNotes2(playerNotes2) }, [playerNotes2])
+  useEffect(() => { saveTournamentReviews2(tournamentReviews2) }, [tournamentReviews2])
 
   // Keep a ref so timer callbacks always see the latest coachTeam without stale closures
   const coachTeamRef = useRef(coachTeam)
@@ -486,6 +502,8 @@ export default function App() {
             notes={activePlayerNotes}
             onAddNote={handleAddPlayerNote}
             onDeleteNote={handleDeletePlayerNote}
+            tournamentReviews={activeTournamentReviews}
+            onSaveTournamentReview={handleSaveTournamentReview}
             isPro={isPro}
             onUpgrade={openModal}
           />

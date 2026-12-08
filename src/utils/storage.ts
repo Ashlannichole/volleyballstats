@@ -1,4 +1,4 @@
-import type { Player, Match, SavedLineup, PracticeSession, PlayerNote } from '../types'
+import type { Player, Match, SavedLineup, PracticeSession, PlayerNote, TournamentReview } from '../types'
 
 const PLAYERS_KEY   = 'vb_players'
 const MATCHES_KEY   = 'vb_matches'
@@ -6,12 +6,14 @@ const LINEUPS_KEY   = 'vb_lineups'
 const PRACTICE_KEY  = 'vb_practice'
 const NOTES_KEY     = 'vb_player_notes'
 const TEAM_SPLIT_KEY = 'vb_practice_team_split'
+const TOURNAMENT_REVIEWS_KEY = 'vb_tournament_reviews'
 
 // Team 2 keys
 const PLAYERS2_KEY  = 'vb_players_2'
 const MATCHES2_KEY  = 'vb_matches_2'
 const PRACTICE2_KEY = 'vb_practice_2'
 const NOTES2_KEY    = 'vb_player_notes_2'
+const TOURNAMENT_REVIEWS2_KEY = 'vb_tournament_reviews_2'
 
 function parseOr<T>(key: string, fallback: T): T {
   try { return JSON.parse(localStorage.getItem(key) || 'null') ?? fallback }
@@ -33,6 +35,9 @@ export function saveLineups(v:   SavedLineup[])    { localStorage.setItem(LINEUP
 
 export function loadPlayerNotes(): PlayerNote[]     { return parseOr(NOTES_KEY, []) }
 export function savePlayerNotes(v: PlayerNote[])     { localStorage.setItem(NOTES_KEY, JSON.stringify(v)) }
+
+export function loadTournamentReviews(): TournamentReview[] { return parseOr(TOURNAMENT_REVIEWS_KEY, []) }
+export function saveTournamentReviews(v: TournamentReview[]) { localStorage.setItem(TOURNAMENT_REVIEWS_KEY, JSON.stringify(v)) }
 
 // Today's Team 1 / Team 2 split for practice drills (0 vs 18, Team Drill,
 // etc.) — kept locked in across tab switches for the rest of the day it was
@@ -56,3 +61,6 @@ export function savePractices2(v: PracticeSession[]) { localStorage.setItem(PRAC
 
 export function loadPlayerNotes2(): PlayerNote[]     { return parseOr(NOTES2_KEY, []) }
 export function savePlayerNotes2(v: PlayerNote[])     { localStorage.setItem(NOTES2_KEY, JSON.stringify(v)) }
+
+export function loadTournamentReviews2(): TournamentReview[] { return parseOr(TOURNAMENT_REVIEWS2_KEY, []) }
+export function saveTournamentReviews2(v: TournamentReview[]) { localStorage.setItem(TOURNAMENT_REVIEWS2_KEY, JSON.stringify(v)) }
