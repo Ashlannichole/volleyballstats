@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Match, Player, PlayerStats, TournamentReview } from '../types'
 import { EMPTY_STATS } from '../types'
-import { aggregatePlayerStats, mergeStats, servePct, passAvg } from '../utils/statsHelpers'
+import { aggregatePlayerStats, mergeStats, servePct, servingPct, passAvg } from '../utils/statsHelpers'
 import { loadSettings } from '../utils/settings'
 
 interface Props {
@@ -17,6 +17,7 @@ type Scope = 'team' | string // 'team' or a player id
 
 interface StatRow {
   label: string
+  servingPct: string
   servePct: string
   aces: number
   serveErrors: number
@@ -31,6 +32,7 @@ interface StatRow {
 function toRow(label: string, s: PlayerStats): StatRow {
   return {
     label,
+    servingPct: servingPct(s),
     servePct: servePct(s),
     aces: s.aces,
     serveErrors: s.serveErrors,
@@ -113,7 +115,8 @@ function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number)
 }
 
 const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
-  { key: 'servePct', label: 'Serve %' },
+  { key: 'servingPct', label: 'Serving %' },
+  { key: 'servePct', label: 'Ace %' },
   { key: 'aces', label: 'Aces' },
   { key: 'serveErrors', label: 'Serve Err' },
   { key: 'passAvg', label: 'Pass Avg' },
@@ -161,14 +164,14 @@ export default function TournamentReportView({ tournamentName, matches, players,
     lines.push(['Needs Work', csvCell(needsWork)].join(','))
     lines.push('')
     lines.push(csvCell('Team Stats'))
-    lines.push(['Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
-    lines.push([teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
+    lines.push(['Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
+    lines.push([teamRow.servingPct, teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
       teamRow.attackErrors, teamRow.assists, teamRow.digs, teamRow.blocks, `${setsWon}-${setsLost}`].join(','))
     lines.push('')
     lines.push(csvCell(`Player Stats (${scopeLabel})`))
-    lines.push(['Player', 'Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
+    lines.push(['Player', 'Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
     for (const row of playerRows) {
-      lines.push([csvCell(row.label), row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills,
+      lines.push([csvCell(row.label), row.servingPct, row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills,
         row.attackErrors, row.assists, row.digs, row.blocks].join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
@@ -276,7 +279,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
       ctx.fillText(title, margin, y)
       y += 30
       const nameColW = 150
-      const cols = ['Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', ...(headerExtra ? [headerExtra] : [])]
+      const cols = ['Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', ...(headerExtra ? [headerExtra] : [])]
       const colW = (contentWidth - nameColW) / cols.length
       // Header row
       ctx.fillStyle = '#ede9fe'
@@ -314,14 +317,14 @@ export default function TournamentReportView({ tournamentName, matches, players,
 
     statTable('Team Stats', [{
       label: 'Whole Team', isTeam: true,
-      cells: [teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
+      cells: [teamRow.servingPct, teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
         teamRow.attackErrors, teamRow.assists, teamRow.digs, teamRow.blocks, `${setsWon}-${setsLost}`],
     }], 'Sets W-L')
     y += 14
 
     statTable(`Player Stats — ${scopeLabel}`, playerRows.map(row => ({
       label: row.label,
-      cells: [row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills, row.attackErrors, row.assists, row.digs, row.blocks],
+      cells: [row.servingPct, row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills, row.attackErrors, row.assists, row.digs, row.blocks],
     })))
 
     const blob = dataUrlToBlob(canvas.toDataURL('image/png'))
@@ -384,7 +387,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4">
         <p className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-3">Team Stats</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[560px]">
+          <table className="w-full text-sm min-w-[620px]">
             <thead>
               <tr className="text-gray-500 text-xs">
                 {STAT_COLS.map(c => <th key={c.key} className="text-center px-2 py-1">{c.label}</th>)}
@@ -410,7 +413,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
           <p className="text-gray-600 text-sm">No recorded stats for this tournament yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[600px]">
+            <table className="w-full text-sm min-w-[660px]">
               <thead>
                 <tr className="text-gray-500 text-xs">
                   <th className="text-left py-1 pr-3">Player</th>
