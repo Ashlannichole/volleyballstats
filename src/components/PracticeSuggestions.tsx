@@ -38,7 +38,7 @@ export default function PracticeSuggestions({ match, players, onBack }: Props) {
           aces: stats.aces,
           serveErrors: stats.serveErrors,
           serveAttempts: stats.serveAttempts,
-          servePct: servePct(stats),
+          acePct: servePct(stats),
           passAvg: passAvg(stats),
           passAttempts: stats.passAttempts,
           digs: stats.digs,
@@ -62,7 +62,7 @@ export default function PracticeSuggestions({ match, players, onBack }: Props) {
       team: {
         passAvg: team.passAvgTeam.toFixed(2),
         killPct: (team.killPctTeam * 100).toFixed(1) + '%',
-        servePct: (team.servePctTeam * 100).toFixed(1) + '%',
+        acePct: (team.servePctTeam * 100).toFixed(1) + '%',
         totalErrors: team.totalErrors,
         totalKills: team.totalKills,
         totalDigs: team.totalDigs,

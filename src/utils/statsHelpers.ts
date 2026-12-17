@@ -65,11 +65,6 @@ export function passAvg(s: PlayerStats): string {
   return (s.passRatingTotal / s.passAttempts).toFixed(2)
 }
 
-export function hittingPct(s: PlayerStats): string {
-  if (s.attackAttempts === 0) return '—'
-  return (((s.kills - s.attackErrors) / s.attackAttempts)).toFixed(3)
-}
-
 export function mergeStats(a: PlayerStats, b: PlayerStats): PlayerStats {
   return {
     kills: a.kills + b.kills,
