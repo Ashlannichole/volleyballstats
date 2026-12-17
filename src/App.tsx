@@ -126,6 +126,16 @@ export default function App() {
   const coachTeamRef = useRef(coachTeam)
   useEffect(() => { coachTeamRef.current = coachTeam }, [coachTeam])
 
+  // Same deal for the personal datasets — lets the shared sync function below
+  // be called from an effect or event listener (launch, app resume) without
+  // ever reading stale state from whatever render closed over it.
+  const matchesRef = useRef(matches);     useEffect(() => { matchesRef.current = matches },     [matches])
+  const playersRef = useRef(players);     useEffect(() => { playersRef.current = players },     [players])
+  const practicesRef = useRef(practices); useEffect(() => { practicesRef.current = practices }, [practices])
+  const matches2Ref = useRef(matches2);     useEffect(() => { matches2Ref.current = matches2 },     [matches2])
+  const players2Ref = useRef(players2);     useEffect(() => { players2Ref.current = players2 },     [players2])
+  const practices2Ref = useRef(practices2); useEffect(() => { practices2Ref.current = practices2 }, [practices2])
+
   // Merge matches: dedup by ID first, then by date+opponent fingerprint
   function mergeMatches(local: Match[], incoming: Match[]): Match[] {
     const byId = new Map(local.map(m => [m.id, m]))
@@ -237,42 +247,51 @@ export default function App() {
     if (session && coachTeam) pullTeamData(coachTeam)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Pull server data, merge with whatever's local (by id, remote wins ties),
+  // push the merged result back, then pull shared team data. Reads local
+  // state from the refs above rather than closing over matches/players/etc
+  // directly, so it's safe to call from an effect or event listener — not
+  // just a click handler — without ever acting on stale state.
+  async function pullAndMergePersonalData(s: Session) {
+    const remote = await pullUserData(s.token) as {
+      matches: Match[]; players: Player[]; practices: PracticeSession[]
+      matches2?: Match[]; players2?: Player[]; practices2?: PracticeSession[]
+      settings?: TeamSettings
+    }
+
+    function mergeById<T extends { id: string }>(rem: T[], local: T[]): T[] {
+      const remoteIds = new Set(rem.map(x => x.id))
+      return [...rem, ...local.filter(x => !remoteIds.has(x.id))]
+    }
+
+    const mM   = mergeById(remote.matches   ?? [], matchesRef.current)
+    const mP   = mergeById(remote.players   ?? [], playersRef.current)
+    const mPr  = mergeById(remote.practices ?? [], practicesRef.current)
+    const mM2  = mergeById(remote.matches2  ?? [], matches2Ref.current)
+    const mP2  = mergeById(remote.players2  ?? [], players2Ref.current)
+    const mPr2 = mergeById(remote.practices2 ?? [], practices2Ref.current)
+
+    setMatches(mM);   setPlayers(mP);   setPractices(mPr)
+    setMatches2(mM2); setPlayers2(mP2); setPractices2(mPr2)
+    if (remote.settings) handleSettingsChange(remote.settings)
+
+    await pushUserData(s.token, {
+      matches: mM, players: mP, practices: mPr,
+      matches2: mM2, players2: mP2, practices2: mPr2,
+      settings: remote.settings ?? teamSettings,
+    })
+
+    // After personal data is synced, also pull shared team data
+    if (coachTeamRef.current) await pullTeamData(coachTeamRef.current)
+  }
+
   // On sign-in: pull server data, merge with local, then pull team data
   async function handleSignIn(s: Session) {
     setSession(s)
     setSyncing(true)
     setSyncError('')
     try {
-      const remote = await pullUserData(s.token) as {
-        matches: Match[]; players: Player[]; practices: PracticeSession[]
-        matches2?: Match[]; players2?: Player[]; practices2?: PracticeSession[]
-        settings?: TeamSettings
-      }
-
-      function mergeById<T extends { id: string }>(rem: T[], local: T[]): T[] {
-        const remoteIds = new Set(rem.map(x => x.id))
-        return [...rem, ...local.filter(x => !remoteIds.has(x.id))]
-      }
-
-      const mM   = mergeById(remote.matches   ?? [], matches)
-      const mP   = mergeById(remote.players   ?? [], players)
-      const mPr  = mergeById(remote.practices ?? [], practices)
-      const mM2  = mergeById(remote.matches2  ?? [], matches2)
-      const mP2  = mergeById(remote.players2  ?? [], players2)
-      const mPr2 = mergeById(remote.practices2 ?? [], practices2)
-
-      setMatches(mM);   setPlayers(mP);   setPractices(mPr)
-      setMatches2(mM2); setPlayers2(mP2); setPractices2(mPr2)
-      if (remote.settings) handleSettingsChange(remote.settings)
-
-      await pushUserData(s.token, {
-        matches: mM, players: mP, practices: mPr,
-        matches2: mM2, players2: mP2, practices2: mPr2,
-        settings: remote.settings ?? teamSettings,
-      })
-
-      // After personal data is synced, also pull shared team data
-      if (coachTeamRef.current) await pullTeamData(coachTeamRef.current)
+      await pullAndMergePersonalData(s)
     } catch (e) {
       if (e instanceof Error && e.message === 'session_expired') {
         saveSession(null); setSession(null)
@@ -286,25 +305,30 @@ export default function App() {
 
   async function handleSyncNow() {
     if (!session) return
-    const remote = await pullUserData(session.token) as {
-      matches: Match[]; players: Player[]; practices: PracticeSession[]
-      matches2?: Match[]; players2?: Player[]; practices2?: PracticeSession[]
-      settings?: TeamSettings
-    }
-    function merge<T extends { id: string }>(rem: T[], local: T[]): T[] {
-      const remIds = new Set(rem.map(x => x.id))
-      return [...rem, ...local.filter(x => !remIds.has(x.id))]
-    }
-    const mM   = merge(remote.matches   ?? [], matches)
-    const mP   = merge(remote.players   ?? [], players)
-    const mPr  = merge(remote.practices ?? [], practices)
-    const mM2  = merge(remote.matches2  ?? [], matches2)
-    const mP2  = merge(remote.players2  ?? [], players2)
-    const mPr2 = merge(remote.practices2 ?? [], practices2)
-    setMatches(mM);   setPlayers(mP);   setPractices(mPr)
-    setMatches2(mM2); setPlayers2(mP2); setPractices2(mPr2)
-    if (remote.settings) handleSettingsChange(remote.settings)
+    await pullAndMergePersonalData(session)
   }
+
+  // Auto-pull personal data once at launch if already signed in from a
+  // previous visit — without this, a change made on another device only
+  // ever reaches this one the next time someone explicitly signs in again or
+  // taps "Sync Now" in Settings, which is exactly why two devices signed
+  // into the same account can look out of sync with each other.
+  useEffect(() => {
+    if (session) pullAndMergePersonalData(session).catch(() => { /* offline — keep local data, retry next launch */ })
+  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Also re-pull whenever the app comes back to the foreground, so switching
+  // back from another app picks up anything tracked elsewhere in the
+  // meantime instead of showing stale numbers until the next explicit sync.
+  useEffect(() => {
+    function onVisible() {
+      if (document.visibilityState === 'visible' && session) {
+        pullAndMergePersonalData(session).catch(() => { /* offline — try again next time */ })
+      }
+    }
+    document.addEventListener('visibilitychange', onVisible)
+    return () => document.removeEventListener('visibilitychange', onVisible)
+  }, [session])
 
   function handleSignOut() {
     if (session) fetch('/api/auth?action=signout', {
