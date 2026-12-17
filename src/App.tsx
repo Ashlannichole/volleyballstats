@@ -228,47 +228,82 @@ export default function App() {
     } catch { /* ignore */ }
   }
 
-  // Debounced push to server on any data change
+  // Debounced push to server on any data change. The actual network call is
+  // pulled out into flushPendingPush() and the data to send is stashed in a
+  // ref, rather than sent straight from inside the setTimeout — so if the
+  // tab gets backgrounded or closed before the debounce fires, a page-hide
+  // listener (below) can flush that same pending push immediately instead
+  // of losing whatever was just tracked. A stat entered right before
+  // switching apps was exactly the kind of change this used to drop
+  // silently: nothing pushed it, so a sync on any other device had nothing
+  // to pull.
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const pendingPushRef = useRef<{
+    m: Match[]; p: Player[]; pr: PracticeSession[]
+    m2: Match[]; p2: Player[]; pr2: PracticeSession[]
+    s: TeamSettings; pn: PlayerNote[]; tr: TournamentReview[]
+  } | null>(null)
+
+  function flushPendingPush() {
+    if (pushTimer.current) { clearTimeout(pushTimer.current); pushTimer.current = null }
+    const pending = pendingPushRef.current
+    if (!pending || !session) return
+    pendingPushRef.current = null
+    const { m, p, pr, m2, p2, pr2, s, pn, tr } = pending
+    pushUserData(session.token, {
+      matches: m,  players: p,  practices: pr,
+      matches2: m2, players2: p2, practices2: pr2,
+      settings: s,
+    })
+    // Also push team 1 data to shared team blob so other coaches get it
+    const ct = coachTeamRef.current
+    if (ct) {
+      const scoutSessions = JSON.parse(localStorage.getItem('vb_scouting') ?? '[]')
+      const calEvents     = JSON.parse(localStorage.getItem('vb_calendar') ?? '[]')
+      const practicePlans = JSON.parse(localStorage.getItem('vb_plans')    ?? '[]')
+      fetch('/api/team?action=push', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          code: ct.code, matches: m, players: p, practices: pr,
+          playerNotes: pn, tournamentReviews: tr,
+          scoutSessions, calEvents, practicePlans,
+        }),
+      }).catch(() => {})
+    }
+  }
+
   function schedulePush(
     m: Match[], p: Player[], pr: PracticeSession[],
     m2: Match[], p2: Player[], pr2: PracticeSession[],
     s: TeamSettings, pn: PlayerNote[], tr: TournamentReview[],
   ) {
     if (!session) return
+    pendingPushRef.current = { m, p, pr, m2, p2, pr2, s, pn, tr }
     if (pushTimer.current) clearTimeout(pushTimer.current)
-    pushTimer.current = setTimeout(() => {
-      pushUserData(session.token, {
-        matches: m,  players: p,  practices: pr,
-        matches2: m2, players2: p2, practices2: pr2,
-        settings: s,
-      })
-      // Also push team 1 data to shared team blob so other coaches get it
-      // (practices, player notes, and tournament reviews/finish-placement
-      // were previously missing here, so a coach who joined via team code
-      // never saw another coach's practice stats, notes, or the tournament
-      // recap she'd want to send out)
-      const ct = coachTeamRef.current
-      if (ct) {
-        const scoutSessions = JSON.parse(localStorage.getItem('vb_scouting') ?? '[]')
-        const calEvents     = JSON.parse(localStorage.getItem('vb_calendar') ?? '[]')
-        const practicePlans = JSON.parse(localStorage.getItem('vb_plans')    ?? '[]')
-        fetch('/api/team?action=push', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            code: ct.code, matches: m, players: p, practices: pr,
-            playerNotes: pn, tournamentReviews: tr,
-            scoutSessions, calEvents, practicePlans,
-          }),
-        }).catch(() => {})
-      }
-    }, 1500)
+    pushTimer.current = setTimeout(flushPendingPush, 1500)
   }
 
   useEffect(() => {
     if (session) schedulePush(matches, players, practices, matches2, players2, practices2, teamSettings, playerNotes, tournamentReviews)
   }, [matches, players, practices, matches2, players2, practices2, teamSettings, playerNotes, tournamentReviews])
+
+  // Flush any pending push the instant the app is backgrounded or closed —
+  // 'visibilitychange'/'hidden' and 'pagehide' are the signals mobile
+  // browsers/WebViews actually fire reliably before suspending or killing
+  // the page, unlike 'beforeunload'.
+  useEffect(() => {
+    function onHide() {
+      if (document.visibilityState === 'hidden') flushPendingPush()
+    }
+    function onPageHide() { flushPendingPush() }
+    document.addEventListener('visibilitychange', onHide)
+    window.addEventListener('pagehide', onPageHide)
+    return () => {
+      document.removeEventListener('visibilitychange', onHide)
+      window.removeEventListener('pagehide', onPageHide)
+    }
+  }, [session])
 
   // Auto-pull team data silently on app load (if already signed in and in a team)
   useEffect(() => {
