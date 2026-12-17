@@ -136,6 +136,7 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
       <TournamentReportView
         tournamentName={selectedTournament.name}
         matches={selectedTournament.matches}
+        seasonMatches={matches}
         players={players}
         review={tournamentReviews.find(r => r.tournament === selectedTournament.name)}
         onSaveReview={r => onSaveTournamentReview?.(r)}
