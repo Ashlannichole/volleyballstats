@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Match, Player, PlayerStats, TournamentReview } from '../types'
 import { EMPTY_STATS } from '../types'
-import { aggregatePlayerStats, mergeStats, servePct, passAvg } from '../utils/statsHelpers'
+import { aggregatePlayerStats, mergeStats, servePct, passAvg, passPct } from '../utils/statsHelpers'
 import { loadSettings } from '../utils/settings'
 
 function hexToRgbTuple(hex: string): [number, number, number] {
@@ -37,6 +37,7 @@ interface StatRow {
   aces: number
   serveErrors: number
   passAvg: string
+  passPct: string
   kills: number
   attackErrors: number
   assists: number
@@ -51,6 +52,7 @@ function toRow(label: string, s: PlayerStats): StatRow {
     aces: s.aces,
     serveErrors: s.serveErrors,
     passAvg: passAvg(s),
+    passPct: passPct(s),
     kills: s.kills,
     attackErrors: s.attackErrors,
     assists: s.settingAssists,
@@ -115,6 +117,7 @@ const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
   { key: 'aces', label: 'Aces' },
   { key: 'serveErrors', label: 'Serve Err' },
   { key: 'passAvg', label: 'Pass Avg' },
+  { key: 'passPct', label: 'Pass %' },
   { key: 'kills', label: 'Kills' },
   { key: 'attackErrors', label: 'Att Err' },
   { key: 'assists', label: 'Assists' },
@@ -172,14 +175,14 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     lines.push(['Needs Work', csvCell(needsWork)].join(','))
     lines.push('')
     lines.push(csvCell('Team Stats'))
-    lines.push(['Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
-    lines.push([teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
+    lines.push(['Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Pass %', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
+    lines.push([teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.passPct, teamRow.kills,
       teamRow.attackErrors, teamRow.assists, teamRow.digs, teamRow.blocks, `${setsWon}-${setsLost}`].join(','))
     lines.push('')
     lines.push(csvCell(`Player Stats (${scopeLabel})`))
-    lines.push(['Player', 'Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
+    lines.push(['Player', 'Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Pass %', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
     for (const row of playerRows) {
-      lines.push([csvCell(row.label), row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills,
+      lines.push([csvCell(row.label), row.servePct, row.aces, row.serveErrors, row.passAvg, row.passPct, row.kills,
         row.attackErrors, row.assists, row.digs, row.blocks].join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
@@ -251,16 +254,23 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     const sectionHeadH = 56 /* eyebrow pill + big heading */
     const tileRowH = 150
     const tileGap = 16
-    const tileRows = 2
-    const tileBlockH = tileRows * tileRowH + (tileRows - 1) * tileGap
+    const tileCols = 3
+    // Pass % only gets its own tile when there's real serve-receive data for
+    // that scope/timeframe — a girl who never passes shouldn't show a blank
+    // "—" tile on her own report card, so the tile (and the row it needs) is
+    // just left off instead.
+    const tourneyTileRows = tileRowsFor(tourneyHeadline)
+    const seasonTileRows = tileRowsFor(seasonHeadline)
+    const tourneyTileBlockH = tourneyTileRows * tileRowH + (tourneyTileRows - 1) * tileGap
+    const seasonTileBlockH = seasonTileRows * tileRowH + (seasonTileRows - 1) * tileGap
     const starsH = stars.length > 0 && !scopedPlayer ? 140 : 0
     const footerH = 90
     const sectionGap = 30
 
     const height = headerH
-      + sectionGap + sectionHeadH + tileBlockH /* tournament section */
+      + sectionGap + sectionHeadH + tourneyTileBlockH /* tournament section */
       + (starsH ? sectionGap + 34 + starsH : 0)
-      + sectionGap + sectionHeadH + tileBlockH /* season section */
+      + sectionGap + sectionHeadH + seasonTileBlockH /* season section */
       + sectionGap
       + footerH
 
@@ -322,7 +332,6 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
 
     let y = headerH + sectionGap
 
-    const tileCols = 3
     const tileW = (contentWidth - tileGap * (tileCols - 1)) / tileCols
 
     // A labeled section heading: a small colored eyebrow pill ("TOURNAMENT"
@@ -343,7 +352,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
       y += 34
     }
 
-    function tileGrid(statsRow: StatRow, tintColor: string, numberColor: string) {
+    function tileDefsFor(statsRow: StatRow) {
       const tiles = [
         { emoji: '🔪', value: String(statsRow.kills), label: 'KILLS' },
         { emoji: '🎯', value: String(statsRow.aces), label: 'ACES' },
@@ -352,6 +361,17 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         { emoji: '🤝', value: String(statsRow.assists), label: 'ASSISTS' },
         { emoji: '🏐', value: statsRow.servePct, label: 'SERVE %' },
       ]
+      if (statsRow.passPct !== '—') tiles.push({ emoji: '🙌', value: statsRow.passPct, label: 'PASS %' })
+      return tiles
+    }
+
+    function tileRowsFor(statsRow: StatRow) {
+      return Math.ceil(tileDefsFor(statsRow).length / tileCols)
+    }
+
+    function tileGrid(statsRow: StatRow, tintColor: string, numberColor: string) {
+      const tiles = tileDefsFor(statsRow)
+      const rows = Math.ceil(tiles.length / tileCols)
       tiles.forEach((t, i) => {
         const col = i % tileCols
         const row = Math.floor(i / tileCols)
@@ -372,7 +392,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         ctx.fillText(t.label, tx + tileW / 2, ty + 106)
         ctx.textAlign = 'left'
       })
-      y += tileBlockH
+      y += rows * tileRowH + (rows - 1) * tileGap
     }
 
     const tourneyTint = lightTint(accent, 0.9)
@@ -489,7 +509,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4">
         <p className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-3">Team Stats</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[560px]">
+          <table className="w-full text-sm min-w-[620px]">
             <thead>
               <tr className="text-gray-500 text-xs">
                 {STAT_COLS.map(c => <th key={c.key} className="text-center px-2 py-1">{c.label}</th>)}
@@ -515,7 +535,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
           <p className="text-gray-600 text-sm">No recorded stats for this tournament yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[600px]">
+            <table className="w-full text-sm min-w-[660px]">
               <thead>
                 <tr className="text-gray-500 text-xs">
                   <th className="text-left py-1 pr-3">Player</th>
