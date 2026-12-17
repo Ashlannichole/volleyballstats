@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import type { Player, PlayerStats, Match, PracticeSession, PlayerNote } from '../types'
 import { EMPTY_STATS, POSITION_LABELS, POSITION_COLORS } from '../types'
-import { mergeStats, aggregatePlayerStats, aggregatePracticeStats, aggregateTeamGameRecord, buildTeamSummary, killPct, passAvg, hittingPct } from '../utils/statsHelpers'
+import { mergeStats, aggregatePlayerStats, aggregatePracticeStats, aggregateTeamGameRecord, buildTeamSummary, killPct, passAvg } from '../utils/statsHelpers'
 
 interface Props {
   player: Player
@@ -213,9 +213,8 @@ export default function PlayerReport({ player, players, matches, practices, note
             </div>
           ))}
         </div>
-        <div className="grid grid-cols-4 gap-2">
+        <div className="grid grid-cols-3 gap-2">
           {[
-            { label: 'Hit %', val: hittingPct(matchStats) },
             { label: 'Kill %', val: killPct(matchStats) },
             { label: 'Pass Avg', val: passAvg(matchStats) },
             { label: 'Errors', val: String(matchStats.attackErrors + matchStats.serveErrors) },
@@ -290,7 +289,7 @@ export default function PlayerReport({ player, players, matches, practices, note
             </div>
             <div className="grid grid-cols-2 gap-2">
               {[
-                { label: 'Hit %', val: hittingPct(practiceStats) },
+                { label: 'Hit %', val: killPct(practiceStats) },
                 { label: 'Pass Avg', val: passAvg(practiceStats) },
               ].map(({ label, val }) => (
                 <div key={label} className="text-center">

@@ -1,6 +1,6 @@
 import { useState } from 'react'
 import type { Match, Player, PlayerStats, PracticeSession, PlayerNote, TournamentReview } from '../types'
-import { aggregatePlayerStats, buildTeamSummary, killPct, passAvg, hittingPct, mergeStats } from '../utils/statsHelpers'
+import { aggregatePlayerStats, buildTeamSummary, killPct, passAvg, mergeStats } from '../utils/statsHelpers'
 import { EMPTY_STATS, POSITION_LABELS, POSITION_COLORS } from '../types'
 import { LockedSection } from './UpgradePrompt'
 import PlayerReport from './PlayerReport'
@@ -306,9 +306,8 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
                     </div>
                   ))}
                 </div>
-                <div className="grid grid-cols-4 gap-2 border-t border-white/10 pt-3 mb-3">
+                <div className="grid grid-cols-3 gap-2 border-t border-white/10 pt-3 mb-3">
                   {[
-                    { label: 'Hit %',    val: hittingPct(s) },
                     { label: 'Kill %',   val: killPct(s) },
                     { label: 'Pass Avg', val: passAvg(s) },
                     { label: 'Errors',   val: String(s.attackErrors + s.serveErrors) },

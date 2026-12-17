@@ -19,6 +19,7 @@ export default function Roster({ players, onChange }: Props) {
   const [editing, setEditing] = useState<Player | null>(null)
   const [form, setForm] = useState(blank())
   const [showForm, setShowForm] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState<Player | null>(null)
 
   function openAdd() {
     setEditing(null)
@@ -44,6 +45,7 @@ export default function Roster({ players, onChange }: Props) {
 
   function remove(id: string) {
     onChange(players.filter(p => p.id !== id))
+    setConfirmRemove(null)
   }
 
   const sorted = [...players].sort((a, b) => a.number - b.number)
@@ -80,7 +82,7 @@ export default function Roster({ players, onChange }: Props) {
               <button onClick={() => openEdit(p)} className="tap-btn text-pb-400 hover:text-pb-300 px-3 py-2 text-sm font-medium">
                 Edit
               </button>
-              <button onClick={() => remove(p.id)} className="tap-btn text-red-400 hover:text-red-300 px-3 py-2 text-sm font-medium">
+              <button onClick={() => setConfirmRemove(p)} className="tap-btn text-red-400 hover:text-red-300 px-3 py-2 text-sm font-medium">
                 Remove
               </button>
             </div>
@@ -134,6 +136,27 @@ export default function Roster({ players, onChange }: Props) {
               </button>
               <button onClick={save} className="tap-btn flex-1 py-3 rounded-xl bg-vr-600 hover:bg-vr-500 text-white font-bold text-lg">
                 Save
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {confirmRemove && (
+        <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/70 p-4"
+          onClick={() => setConfirmRemove(null)}>
+          <div className="bg-navy-800 border border-red-700/50 rounded-2xl p-6 w-full max-w-md"
+            onClick={e => e.stopPropagation()}>
+            <h3 className="text-xl font-bold text-white mb-2">Remove {confirmRemove.name}?</h3>
+            <p className="text-gray-400 text-sm mb-6">
+              This also removes her from every stat, match, and practice this season. This can't be undone.
+            </p>
+            <div className="flex gap-3">
+              <button onClick={() => setConfirmRemove(null)} className="tap-btn flex-1 py-3 rounded-xl border border-white/20 text-gray-300 font-semibold text-lg">
+                Cancel
+              </button>
+              <button onClick={() => remove(confirmRemove.id)} className="tap-btn flex-1 py-3 rounded-xl bg-red-600 hover:bg-red-500 text-white font-bold text-lg">
+                Remove
               </button>
             </div>
           </div>
