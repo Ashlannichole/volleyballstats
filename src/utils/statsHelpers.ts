@@ -65,13 +65,6 @@ export function passAvg(s: PlayerStats): string {
   return (s.passRatingTotal / s.passAttempts).toFixed(2)
 }
 
-// Passing efficiency as a percentage of a perfect pass (the 0-3 serve-
-// receive rating scale), e.g. an average of 2.4 reads as 80%.
-export function passPct(s: PlayerStats): string {
-  if (s.passAttempts === 0) return '—'
-  return ((s.passRatingTotal / (s.passAttempts * 3)) * 100).toFixed(0) + '%'
-}
-
 export function hittingPct(s: PlayerStats): string {
   if (s.attackAttempts === 0) return '—'
   return (((s.kills - s.attackErrors) / s.attackAttempts)).toFixed(3)

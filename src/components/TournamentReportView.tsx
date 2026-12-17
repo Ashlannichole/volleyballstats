@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Match, Player, PlayerStats, TournamentReview } from '../types'
 import { EMPTY_STATS } from '../types'
-import { aggregatePlayerStats, mergeStats, servePct, servingPct, passAvg, passPct } from '../utils/statsHelpers'
+import { aggregatePlayerStats, mergeStats, servePct, servingPct, passAvg } from '../utils/statsHelpers'
 import { loadSettings } from '../utils/settings'
 
 function hexToRgbTuple(hex: string): [number, number, number] {
@@ -38,7 +38,6 @@ interface StatRow {
   aces: number
   serveErrors: number
   passAvg: string
-  passPct: string
   kills: number
   attackErrors: number
   assists: number
@@ -54,7 +53,6 @@ function toRow(label: string, s: PlayerStats): StatRow {
     aces: s.aces,
     serveErrors: s.serveErrors,
     passAvg: passAvg(s),
-    passPct: passPct(s),
     kills: s.kills,
     attackErrors: s.attackErrors,
     assists: s.settingAssists,
@@ -120,7 +118,6 @@ const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
   { key: 'aces', label: 'Aces' },
   { key: 'serveErrors', label: 'Serve Err' },
   { key: 'passAvg', label: 'Pass Avg' },
-  { key: 'passPct', label: 'Pass %' },
   { key: 'kills', label: 'Kills' },
   { key: 'attackErrors', label: 'Att Err' },
   { key: 'assists', label: 'Assists' },
@@ -134,6 +131,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
   const [needsWork, setNeedsWork] = useState(review?.needsWork ?? '')
   const [dirty, setDirty] = useState(false)
   const [scope, setScope] = useState<Scope>('team')
+  const [preview, setPreview] = useState<{ dataUrl: string; filename: string } | null>(null)
 
   // Preloaded once on mount (not inside the export tap) so the PNG export
   // can draw it synchronously — an <img> load is async, and firing it from
@@ -155,6 +153,23 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
 
   const setsWon = matches.reduce((n, m) => n + (Number(m.ourScore) || 0), 0)
   const setsLost = matches.reduce((n, m) => n + (Number(m.theirScore) || 0), 0)
+
+  // Matches from the same weekend that aren't tagged with this tournament's
+  // name — their stats count toward Season totals but are silently missing
+  // from the totals above, which otherwise looks like a bug rather than a
+  // data-entry gap. Caught by date proximity (within a day of this
+  // tournament's own match dates) rather than requiring an exact tag.
+  const DAY_MS = 24 * 60 * 60 * 1000
+  const tourneyDates = matches.map(m => new Date(m.date).getTime())
+  const minDate = Math.min(...tourneyDates)
+  const maxDate = Math.max(...tourneyDates)
+  const includedIds = new Set(matches.map(m => m.id))
+  const strayMatches = seasonMatches
+    .filter(m => !includedIds.has(m.id))
+    .filter(m => {
+      const t = new Date(m.date).getTime()
+      return t >= minDate - DAY_MS && t <= maxDate + DAY_MS
+    })
 
   const teamTotals = players.reduce((acc, p) => mergeStats(acc, aggregatePlayerStats(p.id, matches)), EMPTY_STATS())
   const teamRow = toRow('Whole Team', teamTotals)
@@ -178,14 +193,14 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     lines.push(['Needs Work', csvCell(needsWork)].join(','))
     lines.push('')
     lines.push(csvCell('Team Stats'))
-    lines.push(['Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Pass %', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
-    lines.push([teamRow.servingPct, teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.passPct, teamRow.kills,
+    lines.push(['Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
+    lines.push([teamRow.servingPct, teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
       teamRow.attackErrors, teamRow.assists, teamRow.digs, teamRow.blocks, `${setsWon}-${setsLost}`].join(','))
     lines.push('')
     lines.push(csvCell(`Player Stats (${scopeLabel})`))
-    lines.push(['Player', 'Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Pass %', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
+    lines.push(['Player', 'Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
     for (const row of playerRows) {
-      lines.push([csvCell(row.label), row.servingPct, row.servePct, row.aces, row.serveErrors, row.passAvg, row.passPct, row.kills,
+      lines.push([csvCell(row.label), row.servingPct, row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills,
         row.attackErrors, row.assists, row.digs, row.blocks].join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
@@ -258,10 +273,10 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     const tileRowH = 150
     const tileGap = 16
     const tileCols = 3
-    // Pass % only gets its own tile when there's real serve-receive data for
-    // that scope/timeframe — a girl who never passes shouldn't show a blank
-    // "—" tile on her own report card, so the tile (and the row it needs) is
-    // just left off instead.
+    // The passing tile only shows up when there's real serve-receive data
+    // for that scope/timeframe — a girl who never passes shouldn't show a
+    // blank "—" tile on her own report card, so the tile (and the row it
+    // needs) is just left off instead.
     const tourneyTileRows = tileRowsFor(tourneyHeadline)
     const seasonTileRows = tileRowsFor(seasonHeadline)
     const tourneyTileBlockH = tourneyTileRows * tileRowH + (tourneyTileRows - 1) * tileGap
@@ -364,7 +379,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         { emoji: '🤝', value: String(statsRow.assists), label: 'ASSISTS' },
         { emoji: '🏐', value: statsRow.servePct, label: 'ACE %' },
       ]
-      if (statsRow.passPct !== '—') tiles.push({ emoji: '🙌', value: statsRow.passPct, label: 'PASS %' })
+      if (statsRow.passAvg !== '—') tiles.push({ emoji: '🙌', value: Number(statsRow.passAvg).toFixed(1), label: 'PASSING' })
       return tiles
     }
 
@@ -451,9 +466,20 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     ctx.fillText(`GREAT WEEKEND, ${teamName.toUpperCase()}! 🏐`, width / 2, y + footerH / 2 - 11)
     ctx.textAlign = 'left'
 
-    const blob = dataUrlToBlob(canvas.toDataURL('image/png'))
     const who = scopedPlayer ? scopedPlayer.name.replace(/\s+/g, '_') : 'Team'
-    shareOrDownload(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_${who}.png`, 'image/png')
+    setPreview({
+      dataUrl: canvas.toDataURL('image/png'),
+      filename: `${tournamentName.replace(/[^\w-]+/g, '_')}_${who}.png`,
+    })
+  }
+
+  // Share is still offered from the preview, but as a separate button tap
+  // (its own fresh user gesture) rather than forced the moment the image is
+  // generated — so saving straight to Photos via the native long-press menu
+  // doesn't require picking a recipient first.
+  function shareFromPreview() {
+    if (!preview) return
+    shareOrDownload(dataUrlToBlob(preview.dataUrl), preview.filename, 'image/png')
   }
 
   return (
@@ -464,6 +490,22 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
 
       <h2 className="text-2xl font-bold text-white mb-1">{tournamentName}</h2>
       <p className="text-gray-500 text-sm mb-5">Tournament Report · {matches.length} match{matches.length === 1 ? '' : 'es'}</p>
+
+      {strayMatches.length > 0 && (
+        <div className="bg-amber-900/20 border border-amber-700/40 rounded-2xl p-4 mb-4">
+          <p className="text-amber-300 text-sm font-bold mb-1">
+            ⚠️ {strayMatches.length} match{strayMatches.length === 1 ? '' : 'es'} from this weekend {strayMatches.length === 1 ? "isn't" : "aren't"} counted above
+          </p>
+          <p className="text-amber-200/70 text-xs mb-2">
+            {strayMatches.length === 1 ? 'It' : 'They'} {strayMatches.length === 1 ? "isn't" : "aren't"} tagged "{tournamentName}" as the Tournament name, so {strayMatches.length === 1 ? 'its' : 'their'} stats are missing from the totals here (though they still count toward Season totals). Open History and set the Tournament field below to fix it:
+          </p>
+          <ul className="text-amber-100/90 text-xs space-y-0.5">
+            {strayMatches.map(m => (
+              <li key={m.id}>• {m.date} vs {m.opponent} — currently tagged "{m.tournament?.trim() || '(blank)'}"</li>
+            ))}
+          </ul>
+        </div>
+      )}
 
       {/* Coach notes */}
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4 space-y-3">
@@ -512,7 +554,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4">
         <p className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-3">Team Stats</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[680px]">
+          <table className="w-full text-sm min-w-[620px]">
             <thead>
               <tr className="text-gray-500 text-xs">
                 {STAT_COLS.map(c => <th key={c.key} className="text-center px-2 py-1">{c.label}</th>)}
@@ -538,7 +580,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
           <p className="text-gray-600 text-sm">No recorded stats for this tournament yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[720px]">
+            <table className="w-full text-sm min-w-[660px]">
               <thead>
                 <tr className="text-gray-500 text-xs">
                   <th className="text-left py-1 pr-3">Player</th>
@@ -570,8 +612,32 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         </button>
       </div>
       <p className="text-gray-600 text-[11px] mt-2 text-center">
-        CSV is the raw numbers for you and your coach. The image is a shareable report card for {scopeLabel === 'Whole Team' ? 'the team' : scopeLabel}.
+        CSV is the raw numbers for you and your coach. The image is a shareable report card for {scopeLabel === 'Whole Team' ? 'the team' : scopeLabel} — save it straight to Photos or share it from the preview.
       </p>
+
+      {/* Image preview — lets you save straight to Photos (press and hold)
+          without the Share Sheet forcing you to pick a recipient first. */}
+      {preview && (
+        <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4"
+          onClick={() => setPreview(null)}>
+          <img src={preview.dataUrl} alt="Tournament report preview"
+            className="max-w-full max-h-[70vh] rounded-xl shadow-2xl"
+            onClick={e => e.stopPropagation()} />
+          <p className="text-white/70 text-xs mt-4 text-center max-w-xs">
+            Press and hold the image above to save it to your Photos
+          </p>
+          <div className="flex gap-3 mt-4" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setPreview(null)}
+              className="tap-btn bg-navy-600 border border-white/10 text-white font-bold px-5 py-2.5 rounded-xl text-sm">
+              Close
+            </button>
+            <button onClick={shareFromPreview}
+              className="tap-btn bg-vr-600 text-white font-bold px-5 py-2.5 rounded-xl text-sm">
+              Share…
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
