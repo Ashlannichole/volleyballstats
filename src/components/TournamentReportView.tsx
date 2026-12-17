@@ -131,6 +131,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
   const [needsWork, setNeedsWork] = useState(review?.needsWork ?? '')
   const [dirty, setDirty] = useState(false)
   const [scope, setScope] = useState<Scope>('team')
+  const [preview, setPreview] = useState<{ dataUrl: string; filename: string } | null>(null)
 
   // Preloaded once on mount (not inside the export tap) so the PNG export
   // can draw it synchronously — an <img> load is async, and firing it from
@@ -465,9 +466,20 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     ctx.fillText(`GREAT WEEKEND, ${teamName.toUpperCase()}! 🏐`, width / 2, y + footerH / 2 - 11)
     ctx.textAlign = 'left'
 
-    const blob = dataUrlToBlob(canvas.toDataURL('image/png'))
     const who = scopedPlayer ? scopedPlayer.name.replace(/\s+/g, '_') : 'Team'
-    shareOrDownload(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_${who}.png`, 'image/png')
+    setPreview({
+      dataUrl: canvas.toDataURL('image/png'),
+      filename: `${tournamentName.replace(/[^\w-]+/g, '_')}_${who}.png`,
+    })
+  }
+
+  // Share is still offered from the preview, but as a separate button tap
+  // (its own fresh user gesture) rather than forced the moment the image is
+  // generated — so saving straight to Photos via the native long-press menu
+  // doesn't require picking a recipient first.
+  function shareFromPreview() {
+    if (!preview) return
+    shareOrDownload(dataUrlToBlob(preview.dataUrl), preview.filename, 'image/png')
   }
 
   return (
@@ -600,8 +612,32 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         </button>
       </div>
       <p className="text-gray-600 text-[11px] mt-2 text-center">
-        CSV is the raw numbers for you and your coach. The image is a shareable report card for {scopeLabel === 'Whole Team' ? 'the team' : scopeLabel}.
+        CSV is the raw numbers for you and your coach. The image is a shareable report card for {scopeLabel === 'Whole Team' ? 'the team' : scopeLabel} — save it straight to Photos or share it from the preview.
       </p>
+
+      {/* Image preview — lets you save straight to Photos (press and hold)
+          without the Share Sheet forcing you to pick a recipient first. */}
+      {preview && (
+        <div className="fixed inset-0 z-50 bg-black/90 flex flex-col items-center justify-center p-4"
+          onClick={() => setPreview(null)}>
+          <img src={preview.dataUrl} alt="Tournament report preview"
+            className="max-w-full max-h-[70vh] rounded-xl shadow-2xl"
+            onClick={e => e.stopPropagation()} />
+          <p className="text-white/70 text-xs mt-4 text-center max-w-xs">
+            Press and hold the image above to save it to your Photos
+          </p>
+          <div className="flex gap-3 mt-4" onClick={e => e.stopPropagation()}>
+            <button onClick={() => setPreview(null)}
+              className="tap-btn bg-navy-600 border border-white/10 text-white font-bold px-5 py-2.5 rounded-xl text-sm">
+              Close
+            </button>
+            <button onClick={shareFromPreview}
+              className="tap-btn bg-vr-600 text-white font-bold px-5 py-2.5 rounded-xl text-sm">
+              Share…
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
