@@ -39,41 +39,41 @@ function weekendAnchor(dateStr: string): string {
   return d.toISOString().slice(0, 10)
 }
 
-// Group matches by tournament name — case/whitespace-insensitive, so
-// "Winter Classic" and "winter classic " on different days of the same
-// weekend still land in one report instead of splitting by day. Matches with
-// no tournament name fall back to weekend-based clusters (see weekendAnchor)
-// so an unnamed Fri/Sat/Sun tournament is still one report rather than one
-// per day, while two different weekends never merge into each other.
+// Group matches by calendar weekend (see weekendAnchor) — every match played
+// the same Fri/Sat/Sun counts as one tournament automatically, regardless of
+// what (if anything) is typed into its Tournament field. A typo like
+// "KickoffClassic" vs "Kickoff Classic", or a match where the field was left
+// blank, still lands in the same report as the rest of that weekend instead
+// of silently being left out of the totals and needing a manual fix.
+// The tournament name is purely a display label here: whichever non-blank
+// name is used by the most matches in that weekend wins (ties go to
+// whichever was typed first); if nobody tagged a name at all, the group
+// falls back to showing its date range.
 function groupByTournament(matches: Match[]): { name: string; matches: Match[] }[] {
-  const named = new Map<string, { name: string; matches: Match[] }>()
-  const unnamed: Match[] = []
-
-  for (const m of matches) {
-    const trimmed = m.tournament?.trim()
-    if (trimmed) {
-      const key = trimmed.toLowerCase()
-      if (!named.has(key)) named.set(key, { name: trimmed, matches: [] })
-      named.get(key)!.matches.push(m)
-    } else {
-      unnamed.push(m)
-    }
-  }
-
   const weekendGroups = new Map<string, Match[]>()
-  for (const m of unnamed) {
+  for (const m of matches) {
     const key = weekendAnchor(m.date)
     if (!weekendGroups.has(key)) weekendGroups.set(key, [])
     weekendGroups.get(key)!.push(m)
   }
-  const dateGroups = [...weekendGroups.values()].map(ms => {
-    const sorted = [...ms].sort((a, b) => a.date.localeCompare(b.date))
-    const first = sorted[0].date, last = sorted[sorted.length - 1].date
-    return { name: first === last ? first : `${first} – ${last}`, matches: sorted }
-  })
 
-  return [...named.values(), ...dateGroups]
-    .map(g => ({ name: g.name, matches: [...g.matches].sort((a, b) => a.date.localeCompare(b.date)) }))
+  return [...weekendGroups.values()]
+    .map(ms => {
+      const sorted = [...ms].sort((a, b) => a.date.localeCompare(b.date))
+      const nameCounts = new Map<string, number>()
+      for (const m of sorted) {
+        const trimmed = m.tournament?.trim()
+        if (trimmed) nameCounts.set(trimmed, (nameCounts.get(trimmed) ?? 0) + 1)
+      }
+      let name: string
+      if (nameCounts.size > 0) {
+        name = [...nameCounts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+      } else {
+        const first = sorted[0].date, last = sorted[sorted.length - 1].date
+        name = first === last ? first : `${first} – ${last}`
+      }
+      return { name, matches: sorted }
+    })
     .sort((a, b) => a.matches[0].date.localeCompare(b.matches[0].date))
 }
 

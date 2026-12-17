@@ -26,6 +26,7 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
   const [editingMatch, setEditingMatch] = useState<Match | null>(null)
   // Draft set scores while editing — array of {our, their} strings for controlled inputs
   const [draftScores, setDraftScores] = useState<{our: string, their: string}[]>([])
+  const [draftTournament, setDraftTournament] = useState('')
 
   const sorted = [...matches].sort((a, b) => b.date.localeCompare(a.date))
 
@@ -74,6 +75,7 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
       ? match.setScores.map(s => ({ our: String(s.our), their: String(s.their) }))
       : match.sets.map(() => ({ our: '', their: '' }))
     setDraftScores(scores)
+    setDraftTournament(match.tournament ?? '')
     setEditingMatch(match)
   }
 
@@ -85,7 +87,7 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
     }))
     const setsWon  = setScores.filter(s => s.our > s.their).length
     const setsLost = setScores.filter(s => s.their > s.our).length
-    onEdit({ ...editingMatch, setScores, ourScore: String(setsWon), theirScore: String(setsLost) })
+    onEdit({ ...editingMatch, setScores, ourScore: String(setsWon), theirScore: String(setsLost), tournament: draftTournament })
     setEditingMatch(null)
   }
 
@@ -184,7 +186,7 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
                   <button
                     onClick={() => openEdit(match)}
                     className="tap-btn ml-auto text-xs text-gray-500 border border-white/10 px-2 py-1 rounded-lg">
-                    ✏️ Edit scores
+                    ✏️ Edit match
                   </button>
                 </div>
 
@@ -461,8 +463,15 @@ export default function MatchHistory({ matches, players, onDelete, onEdit, onLoa
       <div className="fixed inset-0 z-50 flex items-end bg-black/70" onClick={() => setEditingMatch(null)}>
         <div className="w-full max-w-lg mx-auto bg-navy-800 rounded-t-3xl p-6 pb-10" onClick={e => e.stopPropagation()}>
           <div className="w-10 h-1 rounded-full bg-white/20 mx-auto mb-5" />
-          <p className="text-white font-bold text-lg mb-1">Edit Set Scores</p>
+          <p className="text-white font-bold text-lg mb-1">Edit Match</p>
           <p className="text-gray-500 text-sm mb-5">vs {editingMatch.opponent}</p>
+          <div className="mb-5">
+            <label className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-1 block">Tournament</label>
+            <input value={draftTournament} onChange={e => setDraftTournament(e.target.value)}
+              placeholder="e.g. Kickoff Classic"
+              className="w-full bg-navy-700 border border-white/20 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-vr-500" />
+          </div>
+          <p className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-2">Set Scores</p>
           <div className="space-y-3 mb-6">
             {draftScores.map((s, i) => (
               <div key={i} className="flex items-center gap-3">
