@@ -201,14 +201,15 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     const scopedPlayer = scope === 'team' ? null : players.find(p => p.id === scope) ?? null
     const whoLabel = scopedPlayer ? scopedPlayer.name.split(' ')[0].toUpperCase() + "'S" : 'TEAM'
 
-    // Whichever stat block this poster is headlining — the whole team's
-    // totals, or one girl's own stats — computed once for this tournament
-    // and once for the whole season, so the two are never mixed together.
-    const tourneyHeadline = scopedPlayer ? toRow(scopedPlayer.name, aggregatePlayerStats(scopedPlayer.id, matches)) : teamRow
+    // Team stats are always shown, for context, even when the poster is
+    // headlining one girl specifically — her own tournament and season rows
+    // are additional sections alongside the team's, not a replacement for
+    // them, computed once each so none of the four ever get mixed together.
+    const teamTourneyRow = teamRow
     const seasonTotals = players.reduce((acc, p) => mergeStats(acc, aggregatePlayerStats(p.id, seasonMatches)), EMPTY_STATS())
-    const seasonHeadline = scopedPlayer
-      ? toRow(scopedPlayer.name, aggregatePlayerStats(scopedPlayer.id, seasonMatches))
-      : toRow('Whole Team', seasonTotals)
+    const teamSeasonRow = toRow('Whole Team', seasonTotals)
+    const playerTourneyRow = scopedPlayer ? toRow(scopedPlayer.name, aggregatePlayerStats(scopedPlayer.id, matches)) : null
+    const playerSeasonRow = scopedPlayer ? toRow(scopedPlayer.name, aggregatePlayerStats(scopedPlayer.id, seasonMatches)) : null
 
     // Category leaders for the "Tournament Stars" strip — always computed
     // across the whole roster regardless of the scope picker, since a
@@ -262,18 +263,24 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     // for that scope/timeframe — a girl who never passes shouldn't show a
     // blank "—" tile on her own report card, so the tile (and the row it
     // needs) is just left off instead.
-    const tourneyTileRows = tileRowsFor(tourneyHeadline)
-    const seasonTileRows = tileRowsFor(seasonHeadline)
-    const tourneyTileBlockH = tourneyTileRows * tileRowH + (tourneyTileRows - 1) * tileGap
-    const seasonTileBlockH = seasonTileRows * tileRowH + (seasonTileRows - 1) * tileGap
+    function blockH(row: StatRow) {
+      const rows = tileRowsFor(row)
+      return rows * tileRowH + (rows - 1) * tileGap
+    }
+    const teamTourneyBlockH = blockH(teamTourneyRow)
+    const teamSeasonBlockH = blockH(teamSeasonRow)
+    const playerTourneyBlockH = playerTourneyRow ? blockH(playerTourneyRow) : 0
+    const playerSeasonBlockH = playerSeasonRow ? blockH(playerSeasonRow) : 0
     const starsH = stars.length > 0 && !scopedPlayer ? 140 : 0
     const footerH = 90
     const sectionGap = 30
 
     const height = headerH
-      + sectionGap + sectionHeadH + tourneyTileBlockH /* tournament section */
+      + sectionGap + sectionHeadH + teamTourneyBlockH /* team tournament section */
       + (starsH ? sectionGap + 34 + starsH : 0)
-      + sectionGap + sectionHeadH + seasonTileBlockH /* season section */
+      + (playerTourneyRow ? sectionGap + sectionHeadH + playerTourneyBlockH : 0) /* individual tournament section */
+      + sectionGap + sectionHeadH + teamSeasonBlockH /* team season section */
+      + (playerSeasonRow ? sectionGap + sectionHeadH + playerSeasonBlockH : 0) /* individual season section */
       + sectionGap
       + footerH
 
@@ -367,6 +374,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         { emoji: '🧱', value: String(statsRow.blocks), label: 'BLOCKS' },
         { emoji: '🤝', value: String(statsRow.assists), label: 'ASSISTS' },
         { emoji: '🏐', value: statsRow.servePct, label: 'ACE %' },
+        { emoji: '✅', value: statsRow.servingPct, label: 'SERVING %' },
       ]
       if (statsRow.passAvg !== '—') tiles.push({ emoji: '🙌', value: Number(statsRow.passAvg).toFixed(1), label: 'PASSING' })
       return tiles
@@ -405,9 +413,10 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     const tourneyTint = lightTint(accent, 0.9)
     const seasonTint = lightTint(accent2, 0.9)
 
-    // ── Tournament section ──
-    sectionHeading('THIS TOURNAMENT', `⭐ ${whoLabel} TOURNAMENT STATS`, accent)
-    tileGrid(tourneyHeadline, tourneyTint, accent)
+    // ── Team tournament section — always shown, even on a girl's own card,
+    // so her numbers always have the team's for context ──
+    sectionHeading('THIS TOURNAMENT', '⭐ TEAM TOURNAMENT STATS', accent)
+    tileGrid(teamTourneyRow, tourneyTint, accent)
 
     // ── Tournament Stars leaderboard (team scope only) ──
     if (starsH) {
@@ -437,10 +446,24 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
       y += starsH - 34
     }
 
-    // ── Season section ──
+    // ── Individual tournament section (only when scoped to one girl) ──
+    if (playerTourneyRow) {
+      y += sectionGap
+      sectionHeading('THIS TOURNAMENT', `⭐ ${whoLabel} TOURNAMENT STATS`, accent)
+      tileGrid(playerTourneyRow, tourneyTint, accent)
+    }
+
+    // ── Team season section ──
     y += sectionGap
-    sectionHeading('SEASON TO DATE', `📈 ${whoLabel} SEASON STATS`, accent2)
-    tileGrid(seasonHeadline, seasonTint, accent2)
+    sectionHeading('SEASON TO DATE', '📈 TEAM SEASON STATS', accent2)
+    tileGrid(teamSeasonRow, seasonTint, accent2)
+
+    // ── Individual season section (only when scoped to one girl) ──
+    if (playerSeasonRow) {
+      y += sectionGap
+      sectionHeading('SEASON TO DATE', `📈 ${whoLabel} SEASON STATS`, accent2)
+      tileGrid(playerSeasonRow, seasonTint, accent2)
+    }
 
     // ── Footer band ──
     y += sectionGap
