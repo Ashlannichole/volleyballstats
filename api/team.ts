@@ -50,10 +50,11 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     })
   }
 
-  // POST /api/team?action=push  body: { code, matches?, players?, scoutSessions?, calEvents?, practicePlans? }
+  // POST /api/team?action=push  body: { code, matches?, players?, practices?, playerNotes?, tournamentReviews?, scoutSessions?, calEvents?, practicePlans? }
   if (action === 'push' && req.method === 'POST') {
-    const { code, matches, players, scoutSessions, calEvents, practicePlans } = req.body as {
+    const { code, matches, players, practices, playerNotes, tournamentReviews, scoutSessions, calEvents, practicePlans } = req.body as {
       code: string; matches?: unknown[]; players?: unknown[]
+      practices?: unknown[]; playerNotes?: unknown[]; tournamentReviews?: unknown[]
       scoutSessions?: unknown[]; calEvents?: unknown[]; practicePlans?: unknown[]
     }
     if (!code) return res.status(400).json({ error: 'Missing code' })
@@ -62,11 +63,14 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (!raw) return res.status(404).json({ error: 'Team not found' })
 
     const team = typeof raw === 'string' ? JSON.parse(raw) : raw
-    if (matches       !== undefined) team.matches       = matches
-    if (players       !== undefined) team.players       = players
-    if (scoutSessions !== undefined) team.scoutSessions = scoutSessions
-    if (calEvents     !== undefined) team.calEvents     = calEvents
-    if (practicePlans !== undefined) team.practicePlans = practicePlans
+    if (matches           !== undefined) team.matches           = matches
+    if (players           !== undefined) team.players           = players
+    if (practices         !== undefined) team.practices         = practices
+    if (playerNotes       !== undefined) team.playerNotes       = playerNotes
+    if (tournamentReviews !== undefined) team.tournamentReviews = tournamentReviews
+    if (scoutSessions     !== undefined) team.scoutSessions     = scoutSessions
+    if (calEvents         !== undefined) team.calEvents         = calEvents
+    if (practicePlans     !== undefined) team.practicePlans     = practicePlans
     team.updatedAt = Date.now()
     await redis.set(`team:${code}`, JSON.stringify(team), { ex: TTL })
     return res.status(200).json({ ok: true })
@@ -82,14 +86,18 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
 
     const team = typeof raw === 'string' ? JSON.parse(raw) : raw as {
       matches: unknown[]; players: unknown[]
+      practices?: unknown[]; playerNotes?: unknown[]; tournamentReviews?: unknown[]
       scoutSessions?: unknown[]; calEvents?: unknown[]; practicePlans?: unknown[]
     }
     return res.status(200).json({
-      matches:       team.matches       ?? [],
-      players:       team.players       ?? [],
-      scoutSessions: team.scoutSessions ?? [],
-      calEvents:     team.calEvents     ?? [],
-      practicePlans: team.practicePlans ?? [],
+      matches:           team.matches           ?? [],
+      players:           team.players           ?? [],
+      practices:         team.practices         ?? [],
+      playerNotes:       team.playerNotes       ?? [],
+      tournamentReviews: team.tournamentReviews ?? [],
+      scoutSessions:     team.scoutSessions     ?? [],
+      calEvents:         team.calEvents         ?? [],
+      practicePlans:     team.practicePlans     ?? [],
     })
   }
 
