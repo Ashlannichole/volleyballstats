@@ -5,7 +5,9 @@ import {
   loadPlayers2, savePlayers2, loadMatches2, saveMatches2, loadPractices2, savePractices2,
   loadPlayerNotes, savePlayerNotes, loadPlayerNotes2, savePlayerNotes2,
   loadTournamentReviews, saveTournamentReviews, loadTournamentReviews2, saveTournamentReviews2,
+  loadTombstones, saveTombstones,
 } from './utils/storage'
+import type { Tombstones } from './utils/storage'
 import { loadTier } from './utils/tier'
 import type { Tier } from './utils/tier'
 import { loadSettings, saveSettings, applyColorVars, loadCoachTeam, saveCoachTeam, DEFAULTS as DEFAULT_SETTINGS } from './utils/settings'
@@ -43,6 +45,9 @@ export default function App() {
     return s
   })
   const [coachTeam, setCoachTeam] = useState<CoachTeam | null>(loadCoachTeam)
+  const [tombstones, setTombstones] = useState<Tombstones>(loadTombstones)
+  const tombstonesRef = useRef(tombstones)
+  useEffect(() => { tombstonesRef.current = tombstones; saveTombstones(tombstones) }, [tombstones])
 
   // Team 1 data
   const [players,   setPlayers]   = useState<Player[]>(loadPlayers)
@@ -79,6 +84,7 @@ export default function App() {
   }
 
   function handleDeletePlayerNote(id: string) {
+    tombstone('playerNotes', id)
     setActivePlayerNotes(prev => prev.filter(n => n.id !== id))
   }
 
@@ -136,11 +142,16 @@ export default function App() {
   const players2Ref = useRef(players2);     useEffect(() => { players2Ref.current = players2 },     [players2])
   const practices2Ref = useRef(practices2); useEffect(() => { practices2Ref.current = practices2 }, [practices2])
 
-  // Merge matches: dedup by ID first, then by date+opponent fingerprint
-  function mergeMatches(local: Match[], incoming: Match[]): Match[] {
+  // Merge matches: dedup by ID first, then by date+opponent fingerprint.
+  // Anything tombstoned (deliberately deleted, here or on any other synced
+  // device) is dropped from the incoming side first — otherwise a union
+  // merge has no way to represent a deletion, and whatever's remote just
+  // keeps winning it back.
+  function mergeMatches(local: Match[], incoming: Match[], deleted: string[]): Match[] {
     const byId = new Map(local.map(m => [m.id, m]))
     const fingerprints = new Set(local.map(m => `${m.date}|${m.opponent.toLowerCase().trim()}`))
     for (const m of incoming) {
+      if (deleted.includes(m.id)) continue
       if (byId.has(m.id)) continue
       const fp = `${m.date}|${m.opponent.toLowerCase().trim()}`
       if (fingerprints.has(fp)) continue
@@ -150,11 +161,13 @@ export default function App() {
     return Array.from(byId.values())
   }
 
-  // Merge players: dedup by ID, then by name+number
-  function mergePlayers(local: Player[], incoming: Player[]): Player[] {
+  // Merge players: dedup by ID, then by name+number. Same tombstone
+  // filtering as mergeMatches, for the same reason.
+  function mergePlayers(local: Player[], incoming: Player[], deleted: string[]): Player[] {
     const byId = new Map(local.map(p => [p.id, p]))
     const byKey = new Set(local.map(p => `${p.name.toLowerCase().trim()}|${p.number}`))
     for (const p of incoming) {
+      if (deleted.includes(p.id)) continue
       if (byId.has(p.id)) continue
       const key = `${p.name.toLowerCase().trim()}|${p.number}`
       if (byKey.has(key)) continue
@@ -164,10 +177,11 @@ export default function App() {
     return Array.from(byId.values())
   }
 
-  // Merge an array deduped by plain id (practices, player notes)
-  function mergeById<T extends { id: string }>(local: T[], incoming: T[]): T[] {
+  // Merge an array deduped by plain id (practices, player notes) — same
+  // tombstone filtering as mergeMatches/mergePlayers.
+  function mergeById<T extends { id: string }>(local: T[], incoming: T[], deleted: string[]): T[] {
     const byId = new Map(local.map(x => [x.id, x]))
-    for (const x of incoming) if (!byId.has(x.id)) byId.set(x.id, x)
+    for (const x of incoming) if (!deleted.includes(x.id) && !byId.has(x.id)) byId.set(x.id, x)
     return Array.from(byId.values())
   }
 
@@ -199,12 +213,27 @@ export default function App() {
       const data = await res.json() as {
         matches: Match[]; players: Player[]
         practices?: PracticeSession[]; playerNotes?: PlayerNote[]; tournamentReviews?: TournamentReview[]
+        tombstones?: Tombstones
         scoutSessions?: { id: string }[]; calEvents?: { id: string }[]; practicePlans?: { id: string }[]
       }
-      setMatches(prev => mergeMatches(prev, data.matches ?? []))
-      setPlayers(prev => mergePlayers(prev, data.players ?? []))
-      if (data.practices?.length)         setPractices(prev => mergeById(prev, data.practices!))
-      if (data.playerNotes?.length)       setPlayerNotes(prev => mergeById(prev, data.playerNotes!))
+      // Union in anything the other coach has deleted before using the
+      // updated list to filter this merge — same reasoning as the personal
+      // sync above: a plain union merge can't represent a deletion on its
+      // own, so without this, one coach's delete keeps getting handed back
+      // by the other coach's still-unaware device.
+      const mergedTombstones: Tombstones = {
+        matches:     Array.from(new Set([...tombstonesRef.current.matches,     ...(data.tombstones?.matches     ?? [])])),
+        players:     Array.from(new Set([...tombstonesRef.current.players,     ...(data.tombstones?.players     ?? [])])),
+        practices:   Array.from(new Set([...tombstonesRef.current.practices,   ...(data.tombstones?.practices   ?? [])])),
+        playerNotes: Array.from(new Set([...tombstonesRef.current.playerNotes, ...(data.tombstones?.playerNotes ?? [])])),
+      }
+      tombstonesRef.current = mergedTombstones
+      setTombstones(mergedTombstones)
+
+      setMatches(prev => mergeMatches(prev, data.matches ?? [], mergedTombstones.matches))
+      setPlayers(prev => mergePlayers(prev, data.players ?? [], mergedTombstones.players))
+      if (data.practices?.length)         setPractices(prev => mergeById(prev, data.practices!, mergedTombstones.practices))
+      if (data.playerNotes?.length)       setPlayerNotes(prev => mergeById(prev, data.playerNotes!, mergedTombstones.playerNotes))
       if (data.tournamentReviews?.length) setTournamentReviews(prev => mergeReviews(prev, data.tournamentReviews!))
       if (data.scoutSessions?.length) mergeToLocalStorage('vb_scouting', data.scoutSessions)
       if (data.calEvents?.length)     mergeToLocalStorage('vb_calendar', data.calEvents)
@@ -254,6 +283,7 @@ export default function App() {
       matches: m,  players: p,  practices: pr,
       matches2: m2, players2: p2, practices2: pr2,
       settings: s,
+      tombstones: tombstonesRef.current,
     })
     // Also push team 1 data to shared team blob so other coaches get it
     const ct = coachTeamRef.current
@@ -267,6 +297,7 @@ export default function App() {
         body: JSON.stringify({
           code: ct.code, matches: m, players: p, practices: pr,
           playerNotes: pn, tournamentReviews: tr,
+          tombstones: tombstonesRef.current,
           scoutSessions, calEvents, practicePlans,
         }),
       }).catch(() => {})
@@ -320,19 +351,34 @@ export default function App() {
       matches: Match[]; players: Player[]; practices: PracticeSession[]
       matches2?: Match[]; players2?: Player[]; practices2?: PracticeSession[]
       settings?: TeamSettings
+      tombstones?: Tombstones
     }
 
-    function mergeById<T extends { id: string }>(rem: T[], local: T[]): T[] {
+    // Union in whatever this account's other devices have ever deleted,
+    // before using the (now up to date) tombstone list to filter what the
+    // remote merge is about to bring back in. Without this, deleting
+    // something on device A only ever sticks on device A: device B's own
+    // next sync would otherwise just hand the deleted item straight back.
+    const mergedTombstones: Tombstones = {
+      matches:     Array.from(new Set([...tombstonesRef.current.matches,     ...(remote.tombstones?.matches     ?? [])])),
+      players:     Array.from(new Set([...tombstonesRef.current.players,     ...(remote.tombstones?.players     ?? [])])),
+      practices:   Array.from(new Set([...tombstonesRef.current.practices,   ...(remote.tombstones?.practices   ?? [])])),
+      playerNotes: Array.from(new Set([...tombstonesRef.current.playerNotes, ...(remote.tombstones?.playerNotes ?? [])])),
+    }
+    tombstonesRef.current = mergedTombstones
+    setTombstones(mergedTombstones)
+
+    function mergeById<T extends { id: string }>(rem: T[], local: T[], deleted: string[]): T[] {
       const remoteIds = new Set(rem.map(x => x.id))
-      return [...rem, ...local.filter(x => !remoteIds.has(x.id))]
+      return [...rem.filter(x => !deleted.includes(x.id)), ...local.filter(x => !remoteIds.has(x.id) && !deleted.includes(x.id))]
     }
 
-    const mM   = mergeById(remote.matches   ?? [], matchesRef.current)
-    const mP   = mergeById(remote.players   ?? [], playersRef.current)
-    const mPr  = mergeById(remote.practices ?? [], practicesRef.current)
-    const mM2  = mergeById(remote.matches2  ?? [], matches2Ref.current)
-    const mP2  = mergeById(remote.players2  ?? [], players2Ref.current)
-    const mPr2 = mergeById(remote.practices2 ?? [], practices2Ref.current)
+    const mM   = mergeById(remote.matches   ?? [], matchesRef.current,   mergedTombstones.matches)
+    const mP   = mergeById(remote.players   ?? [], playersRef.current,   mergedTombstones.players)
+    const mPr  = mergeById(remote.practices ?? [], practicesRef.current, mergedTombstones.practices)
+    const mM2  = mergeById(remote.matches2  ?? [], matches2Ref.current,   mergedTombstones.matches)
+    const mP2  = mergeById(remote.players2  ?? [], players2Ref.current,   mergedTombstones.players)
+    const mPr2 = mergeById(remote.practices2 ?? [], practices2Ref.current, mergedTombstones.practices)
 
     setMatches(mM);   setPlayers(mP);   setPractices(mPr)
     setMatches2(mM2); setPlayers2(mP2); setPractices2(mPr2)
@@ -342,6 +388,7 @@ export default function App() {
       matches: mM, players: mP, practices: mPr,
       matches2: mM2, players2: mP2, practices2: mPr2,
       settings: remote.settings ?? teamSettings,
+      tombstones: mergedTombstones,
     })
 
     // After personal data is synced, also pull shared team data
@@ -417,8 +464,24 @@ export default function App() {
     setTab('history')
   }
 
+  // Records that an id was deliberately deleted so a future sync merge
+  // (which is otherwise just a union of remote + local) never brings it
+  // back from another device, the shared team blob, or a lagging push.
+  function tombstone(kind: keyof Tombstones, id: string) {
+    setTombstones(prev => prev[kind].includes(id) ? prev : { ...prev, [kind]: [...prev[kind], id] })
+  }
+
   function handleDeleteMatch(id: string) {
+    tombstone('matches', id)
     setActiveMatches(prev => prev.filter(m => m.id !== id))
+  }
+
+  // Roster hands back a whole new array rather than a single id to remove,
+  // so a removal is detected by diffing against what was there before.
+  function handleRosterChange(next: Player[]) {
+    const nextIds = new Set(next.map(p => p.id))
+    for (const p of activePlayers) if (!nextIds.has(p.id)) tombstone('players', p.id)
+    setActivePlayers(next)
   }
 
   function handleEditMatch(updated: Match) {
@@ -435,8 +498,8 @@ export default function App() {
   }
 
   function handleSyncTeamData(newMatches: Match[], newPlayers: Player[]) {
-    setMatches(prev => mergeMatches(prev, newMatches))
-    setPlayers(prev => mergePlayers(prev, newPlayers))
+    setMatches(prev => mergeMatches(prev, newMatches, tombstonesRef.current.matches))
+    setPlayers(prev => mergePlayers(prev, newPlayers, tombstonesRef.current.players))
   }
 
   function handleLoadDemo() {
@@ -553,7 +616,7 @@ export default function App() {
       {/* Content */}
       <div className={`flex-1 relative min-h-0 overscroll-contain ${contentScrollLocked ? 'overflow-hidden' : 'overflow-y-auto'}`}>
         <div className={tab === 'roster' ? '' : 'hidden'}>
-          <Roster players={activePlayers} onChange={setActivePlayers} />
+          <Roster players={activePlayers} onChange={handleRosterChange} />
         </div>
         <div className={tab === 'live' ? 'h-full flex flex-col' : 'hidden'}>
           <LiveGame
@@ -603,7 +666,7 @@ export default function App() {
             matches={activeMatches}
             practices={activePractices}
             onSavePractice={s => setActivePractices(prev => [...prev, s])}
-            onDeletePractice={id => setActivePractices(prev => prev.filter(p => p.id !== id))}
+            onDeletePractice={id => { tombstone('practices', id); setActivePractices(prev => prev.filter(p => p.id !== id)) }}
             onToolSync={onToolSync}
             onActiveChange={setToolActive}
           />

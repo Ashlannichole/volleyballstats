@@ -21,6 +21,7 @@ interface UserData {
   matches: unknown[]; players: unknown[]; practices: unknown[]
   matches2?: unknown[]; players2?: unknown[]; practices2?: unknown[]
   settings?: unknown
+  tombstones?: unknown
 }
 
 export async function pushUserData(token: string, data: UserData) {
