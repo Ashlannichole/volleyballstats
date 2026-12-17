@@ -206,7 +206,14 @@ export interface SavedLineup {
 export interface TournamentReview {
   id: string
   tournament: string
+  // Where the team placed in its own pool/bracket/division, e.g. "3rd place
+  // in Silver A" — distinct from `overallFinish`, which is standing across
+  // every team at the tournament.
   finish: string
+  // Overall tournament standing across every team there, e.g. "5th of 32
+  // teams" — not scoped to a division/pool. Optional since older reviews
+  // were saved before this field existed.
+  overallFinish?: string
   wentWell: string
   needsWork: string
 }
