@@ -7,6 +7,7 @@ const PRACTICE_KEY  = 'vb_practice'
 const NOTES_KEY     = 'vb_player_notes'
 const TEAM_SPLIT_KEY = 'vb_practice_team_split'
 const TOURNAMENT_REVIEWS_KEY = 'vb_tournament_reviews'
+const TOMBSTONES_KEY = 'vb_tombstones'
 
 // Team 2 keys
 const PLAYERS2_KEY  = 'vb_players_2'
@@ -64,3 +65,21 @@ export function savePlayerNotes2(v: PlayerNote[])     { localStorage.setItem(NOT
 
 export function loadTournamentReviews2(): TournamentReview[] { return parseOr(TOURNAMENT_REVIEWS2_KEY, []) }
 export function saveTournamentReviews2(v: TournamentReview[]) { localStorage.setItem(TOURNAMENT_REVIEWS2_KEY, JSON.stringify(v)) }
+
+// Record of ids that were deliberately deleted on this (or any synced)
+// device. A sync merge is a union of "whatever's remote" with "whatever's
+// local" — on its own that has no way to represent a deletion, so an item
+// deleted here keeps coming back the moment anything else (another device,
+// the shared team blob, a lagging push) still has a copy of it. Every merge
+// must drop any incoming id found here, and every push must carry this list
+// along so every other device/the team blob converges on the same deletion
+// instead of resurrecting it for each other forever.
+export interface Tombstones {
+  matches: string[]
+  players: string[]
+  practices: string[]
+  playerNotes: string[]
+}
+const TOMBSTONES_DEFAULT = (): Tombstones => ({ matches: [], players: [], practices: [], playerNotes: [] })
+export function loadTombstones(): Tombstones { return parseOr(TOMBSTONES_KEY, TOMBSTONES_DEFAULT()) }
+export function saveTombstones(v: Tombstones) { localStorage.setItem(TOMBSTONES_KEY, JSON.stringify(v)) }

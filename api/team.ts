@@ -50,11 +50,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     })
   }
 
-  // POST /api/team?action=push  body: { code, matches?, players?, practices?, playerNotes?, tournamentReviews?, scoutSessions?, calEvents?, practicePlans? }
+  // POST /api/team?action=push  body: { code, matches?, players?, practices?, playerNotes?, tournamentReviews?, tombstones?, scoutSessions?, calEvents?, practicePlans? }
   if (action === 'push' && req.method === 'POST') {
-    const { code, matches, players, practices, playerNotes, tournamentReviews, scoutSessions, calEvents, practicePlans } = req.body as {
+    const { code, matches, players, practices, playerNotes, tournamentReviews, tombstones, scoutSessions, calEvents, practicePlans } = req.body as {
       code: string; matches?: unknown[]; players?: unknown[]
       practices?: unknown[]; playerNotes?: unknown[]; tournamentReviews?: unknown[]
+      tombstones?: { matches?: string[]; players?: string[]; practices?: string[]; playerNotes?: string[] }
       scoutSessions?: unknown[]; calEvents?: unknown[]; practicePlans?: unknown[]
     }
     if (!code) return res.status(400).json({ error: 'Missing code' })
@@ -71,6 +72,19 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     if (scoutSessions     !== undefined) team.scoutSessions     = scoutSessions
     if (calEvents         !== undefined) team.calEvents         = calEvents
     if (practicePlans     !== undefined) team.practicePlans     = practicePlans
+    // Tombstones are unioned, never overwritten -- a coach's device that
+    // hasn't yet learned about another coach's deletion must never be able
+    // to make the shared blob forget it by pushing its own stale (empty or
+    // partial) tombstone list on top.
+    if (tombstones !== undefined) {
+      const existing = team.tombstones ?? {}
+      team.tombstones = {
+        matches:     [...new Set([...(existing.matches     ?? []), ...(tombstones.matches     ?? [])])],
+        players:     [...new Set([...(existing.players     ?? []), ...(tombstones.players     ?? [])])],
+        practices:   [...new Set([...(existing.practices   ?? []), ...(tombstones.practices   ?? [])])],
+        playerNotes: [...new Set([...(existing.playerNotes ?? []), ...(tombstones.playerNotes ?? [])])],
+      }
+    }
     team.updatedAt = Date.now()
     await redis.set(`team:${code}`, JSON.stringify(team), { ex: TTL })
     return res.status(200).json({ ok: true })
@@ -87,6 +101,7 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
     const team = typeof raw === 'string' ? JSON.parse(raw) : raw as {
       matches: unknown[]; players: unknown[]
       practices?: unknown[]; playerNotes?: unknown[]; tournamentReviews?: unknown[]
+      tombstones?: { matches?: string[]; players?: string[]; practices?: string[]; playerNotes?: string[] }
       scoutSessions?: unknown[]; calEvents?: unknown[]; practicePlans?: unknown[]
     }
     return res.status(200).json({
@@ -95,6 +110,12 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
       practices:         team.practices         ?? [],
       playerNotes:       team.playerNotes       ?? [],
       tournamentReviews: team.tournamentReviews ?? [],
+      tombstones: {
+        matches:     team.tombstones?.matches     ?? [],
+        players:     team.tombstones?.players     ?? [],
+        practices:   team.tombstones?.practices   ?? [],
+        playerNotes: team.tombstones?.playerNotes ?? [],
+      },
       scoutSessions:     team.scoutSessions     ?? [],
       calEvents:         team.calEvents         ?? [],
       practicePlans:     team.practicePlans     ?? [],
