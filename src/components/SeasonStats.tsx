@@ -21,14 +21,30 @@ interface Props {
 
 type View = 'overview' | 'progress' | 'players' | 'awards'
 
-const DAY_MS = 24 * 60 * 60 * 1000
+// Maps a match date to the calendar weekend it belongs to — Friday and
+// Sunday both fold onto that weekend's Saturday, so a Fri/Sat/Sun tournament
+// groups together regardless of which of those days actually have matches
+// (e.g. a bye on Saturday). A different weekend's Saturday is a different
+// anchor, so back-to-back weekends never merge. Weekday matches (Mon-Thu)
+// aren't part of a "weekend", so each keeps its own date as its anchor.
+// Uses UTC day-of-week throughout since `new Date('YYYY-MM-DD')` parses as
+// UTC midnight — using local getDay()/setDate() here would shift the
+// calendar day in timezones behind UTC.
+function weekendAnchor(dateStr: string): string {
+  const d = new Date(dateStr)
+  const day = d.getUTCDay() // 0 = Sunday, 5 = Friday, 6 = Saturday
+  if (day === 5) d.setUTCDate(d.getUTCDate() + 1)
+  else if (day === 0) d.setUTCDate(d.getUTCDate() - 1)
+  else if (day !== 6) return dateStr
+  return d.toISOString().slice(0, 10)
+}
 
 // Group matches by tournament name — case/whitespace-insensitive, so
 // "Winter Classic" and "winter classic " on different days of the same
 // weekend still land in one report instead of splitting by day. Matches with
-// no tournament name fall back to date-based clusters, merging consecutive
-// days (<= 1 day apart) into a single group so an unnamed back-to-back
-// weekend tournament is still one report rather than one per day.
+// no tournament name fall back to weekend-based clusters (see weekendAnchor)
+// so an unnamed Fri/Sat/Sun tournament is still one report rather than one
+// per day, while two different weekends never merge into each other.
 function groupByTournament(matches: Match[]): { name: string; matches: Match[] }[] {
   const named = new Map<string, { name: string; matches: Match[] }>()
   const unnamed: Match[] = []
@@ -44,20 +60,16 @@ function groupByTournament(matches: Match[]): { name: string; matches: Match[] }
     }
   }
 
-  unnamed.sort((a, b) => a.date.localeCompare(b.date))
-  const clusters: Match[][] = []
+  const weekendGroups = new Map<string, Match[]>()
   for (const m of unnamed) {
-    const last = clusters[clusters.length - 1]
-    const lastMatch = last?.[last.length - 1]
-    if (lastMatch && new Date(m.date).getTime() - new Date(lastMatch.date).getTime() <= DAY_MS) {
-      last.push(m)
-    } else {
-      clusters.push([m])
-    }
+    const key = weekendAnchor(m.date)
+    if (!weekendGroups.has(key)) weekendGroups.set(key, [])
+    weekendGroups.get(key)!.push(m)
   }
-  const dateGroups = clusters.map(ms => {
-    const first = ms[0].date, last = ms[ms.length - 1].date
-    return { name: first === last ? first : `${first} – ${last}`, matches: ms }
+  const dateGroups = [...weekendGroups.values()].map(ms => {
+    const sorted = [...ms].sort((a, b) => a.date.localeCompare(b.date))
+    const first = sorted[0].date, last = sorted[sorted.length - 1].date
+    return { name: first === last ? first : `${first} – ${last}`, matches: sorted }
   })
 
   return [...named.values(), ...dateGroups]
