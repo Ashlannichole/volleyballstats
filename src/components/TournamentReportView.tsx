@@ -22,6 +22,7 @@ function lightTint(hex: string, amount = 0.88): string {
 interface Props {
   tournamentName: string
   matches: Match[]
+  seasonMatches: Match[]
   players: Player[]
   review?: TournamentReview
   onSaveReview: (review: Omit<TournamentReview, 'id'> & { id?: string }) => void
@@ -109,24 +110,6 @@ function dataUrlToBlob(dataUrl: string): Blob {
   return new Blob([bytes], { type: mime })
 }
 
-function wrapText(ctx: CanvasRenderingContext2D, text: string, maxWidth: number): string[] {
-  if (!text) return ['']
-  const words = text.split(/\s+/)
-  const lines: string[] = []
-  let line = ''
-  for (const word of words) {
-    const test = line ? `${line} ${word}` : word
-    if (ctx.measureText(test).width > maxWidth && line) {
-      lines.push(line)
-      line = word
-    } else {
-      line = test
-    }
-  }
-  if (line) lines.push(line)
-  return lines
-}
-
 const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
   { key: 'servePct', label: 'Serve %' },
   { key: 'aces', label: 'Aces' },
@@ -139,7 +122,7 @@ const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
   { key: 'blocks', label: 'Blocks' },
 ]
 
-export default function TournamentReportView({ tournamentName, matches, players, review, onSaveReview, onBack }: Props) {
+export default function TournamentReportView({ tournamentName, matches, seasonMatches, players, review, onSaveReview, onBack }: Props) {
   const [finish, setFinish] = useState(review?.finish ?? '')
   const [wentWell, setWentWell] = useState(review?.wentWell ?? '')
   const [needsWork, setNeedsWork] = useState(review?.needsWork ?? '')
@@ -207,10 +190,45 @@ export default function TournamentReportView({ tournamentName, matches, players,
     const settings = loadSettings()
     const accent = settings.primaryColor || '#4a1d8a'
     const accent2 = settings.secondaryColor || accent
-    const headerTint = lightTint(accent)
     const logoImg = logoImgRef.current
-    const width = 1000
-    const margin = 44
+    const teamName = settings.teamName || 'My Team'
+    const scopedPlayer = scope === 'team' ? null : players.find(p => p.id === scope) ?? null
+    const whoLabel = scopedPlayer ? scopedPlayer.name.split(' ')[0].toUpperCase() + "'S" : 'TEAM'
+
+    // Whichever stat block this poster is headlining — the whole team's
+    // totals, or one girl's own stats — computed once for this tournament
+    // and once for the whole season, so the two are never mixed together.
+    const tourneyHeadline = scopedPlayer ? toRow(scopedPlayer.name, aggregatePlayerStats(scopedPlayer.id, matches)) : teamRow
+    const seasonTotals = players.reduce((acc, p) => mergeStats(acc, aggregatePlayerStats(p.id, seasonMatches)), EMPTY_STATS())
+    const seasonHeadline = scopedPlayer
+      ? toRow(scopedPlayer.name, aggregatePlayerStats(scopedPlayer.id, seasonMatches))
+      : toRow('Whole Team', seasonTotals)
+
+    // Category leaders for the "Tournament Stars" strip — always computed
+    // across the whole roster regardless of the scope picker, since a
+    // leaderboard only makes sense at team scope.
+    const contenders = players
+      .map(p => ({ player: p, stats: aggregatePlayerStats(p.id, matches) }))
+      .filter(r => r.stats.kills + r.stats.digs + r.stats.aces + r.stats.attackAttempts +
+        r.stats.serveAttempts + r.stats.passAttempts + r.stats.settingAssists +
+        r.stats.soloBlocks + r.stats.blockAssists > 0)
+    function leaderBy(key: 'kills' | 'digs' | 'aces') {
+      const sorted = [...contenders].sort((a, b) => (b.stats[key]) - (a.stats[key]))
+      return sorted[0] && sorted[0].stats[key] > 0 ? sorted[0] : null
+    }
+    const passers = contenders.filter(r => r.stats.passAttempts >= 3)
+    const passLeader = passers.length
+      ? [...passers].sort((a, b) => (b.stats.passRatingTotal / b.stats.passAttempts) - (a.stats.passRatingTotal / a.stats.passAttempts))[0]
+      : null
+    const stars = [
+      { emoji: '🔪', label: 'Kills', entry: leaderBy('kills'), value: (r: typeof contenders[0]) => String(r.stats.kills) },
+      { emoji: '🛡️', label: 'Digs', entry: leaderBy('digs'), value: (r: typeof contenders[0]) => String(r.stats.digs) },
+      { emoji: '🎯', label: 'Aces', entry: leaderBy('aces'), value: (r: typeof contenders[0]) => String(r.stats.aces) },
+      { emoji: '🙌', label: 'Passing', entry: passLeader, value: (r: typeof contenders[0]) => passAvg(r.stats) },
+    ].filter(s => s.entry)
+
+    const width = 1080
+    const margin = 48
     const contentWidth = width - margin * 2
 
     const canvas = document.createElement('canvas')
@@ -218,162 +236,201 @@ export default function TournamentReportView({ tournamentName, matches, players,
     if (!ctx2d) return
     const ctx: CanvasRenderingContext2D = ctx2d
 
-    // ── Pass 1: measure wrapped note text to know the total height ──
-    ctx.font = '15px -apple-system, Helvetica, Arial, sans-serif'
-    const wentWellLines = wrapText(ctx, wentWell || '—', contentWidth / 2 - 90)
-    const needsWorkLines = wrapText(ctx, needsWork || '—', contentWidth / 2 - 90)
-    const noteLineCount = Math.max(wentWellLines.length, needsWorkLines.length, 1)
+    function roundedRect(x: number, y: number, w: number, h: number, r: number) {
+      ctx.beginPath()
+      ctx.moveTo(x + r, y)
+      ctx.arcTo(x + w, y, x + w, y + h, r)
+      ctx.arcTo(x + w, y + h, x, y + h, r)
+      ctx.arcTo(x, y + h, x, y, r)
+      ctx.arcTo(x, y, x + w, y, r)
+      ctx.closePath()
+    }
 
-    const rowH = 34
-    const noteRowH = Math.max(rowH, noteLineCount * 20 + 14)
-    const playerTableH = (playerRows.length + 1) * rowH
+    // ── Layout pass: figure out the total height up front ──
+    const headerH = 270
+    const sectionHeadH = 56 /* eyebrow pill + big heading */
+    const tileRowH = 150
+    const tileGap = 16
+    const tileRows = 2
+    const tileBlockH = tileRows * tileRowH + (tileRows - 1) * tileGap
+    const starsH = stars.length > 0 && !scopedPlayer ? 140 : 0
+    const footerH = 90
+    const sectionGap = 30
 
-    const height = margin + 56 /* title */ + 20
-      + rowH /* tournament/finish row */
-      + noteRowH /* went well / needs work row */
-      + 44 /* "Team Stats" header */
-      + rowH * 2 /* team header + 1 data row */
-      + 44 /* "Player Stats" header */
-      + playerTableH
-      + margin
+    const height = headerH
+      + sectionGap + sectionHeadH + tileBlockH /* tournament section */
+      + (starsH ? sectionGap + 34 + starsH : 0)
+      + sectionGap + sectionHeadH + tileBlockH /* season section */
+      + sectionGap
+      + footerH
 
     canvas.width = width * 2
     canvas.height = height * 2
     ctx.scale(2, 2)
+    ctx.textBaseline = 'top'
 
     // Background
     ctx.fillStyle = '#ffffff'
     ctx.fillRect(0, 0, width, height)
 
-    let y = margin
+    // ── Header band — gradient panel with logo, team name, headline ──
+    const headerGrad = ctx.createLinearGradient(0, 0, width, headerH)
+    headerGrad.addColorStop(0, accent)
+    headerGrad.addColorStop(1, accent2)
+    ctx.fillStyle = headerGrad
+    ctx.fillRect(0, 0, width, headerH)
 
-    // Title — a left-to-right gradient between the team's two brand colors
-    const titleGradient = ctx.createLinearGradient(margin, 0, margin + 340, 0)
-    titleGradient.addColorStop(0, accent)
-    titleGradient.addColorStop(1, accent2)
-    ctx.fillStyle = titleGradient
-    ctx.font = 'bold 28px -apple-system, Helvetica, Arial, sans-serif'
-    ctx.textBaseline = 'top'
-    ctx.fillText('Tournament Review', margin, y)
-
-    // Team logo, if one's been uploaded in Settings — fit into a square box
-    // in the top-right, preserving aspect ratio.
+    let hx = margin
     if (logoImg && logoImg.naturalWidth > 0) {
-      const box = 64
+      const box = 72
       const scale = Math.min(box / logoImg.naturalWidth, box / logoImg.naturalHeight)
       const lw = logoImg.naturalWidth * scale
       const lh = logoImg.naturalHeight * scale
-      const lx = margin + contentWidth - box + (box - lw) / 2
-      const ly = y + (box - lh) / 2
-      ctx.drawImage(logoImg, lx, ly, lw, lh)
+      ctx.save()
+      ctx.drawImage(logoImg, hx + (box - lw) / 2, 36 + (box - lh) / 2, lw, lh)
+      ctx.restore()
+      hx += box + 16
     }
+    ctx.fillStyle = 'rgba(255,255,255,0.85)'
+    ctx.font = 'bold 15px -apple-system, Helvetica, Arial, sans-serif'
+    ctx.fillText(teamName.toUpperCase(), hx, 44)
 
-    y += 56
+    ctx.fillStyle = '#ffffff'
+    ctx.font = '900 46px -apple-system, Helvetica, Arial, sans-serif'
+    const headline1 = scopedPlayer ? scopedPlayer.name : tournamentName
+    ctx.fillText(headline1, hx, 66)
 
-    const labelColW = 190
+    ctx.font = 'bold 18px -apple-system, Helvetica, Arial, sans-serif'
+    ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    const subtitle = scopedPlayer
+      ? `🏐 ${tournamentName}${finish ? ' — ' + finish : ''}`
+      : (finish ? `🏆 ${finish}` : 'Tournament Recap')
+    ctx.fillText(subtitle, hx, 122)
 
-    function labeledRow(label: string, value: string, h: number, lines?: string[]) {
-      ctx.fillStyle = headerTint
-      ctx.fillRect(margin, y, labelColW, h)
-      ctx.strokeStyle = '#000000'
-      ctx.lineWidth = 1
-      ctx.strokeRect(margin, y, labelColW, h)
-      ctx.strokeRect(margin + labelColW, y, contentWidth - labelColW, h)
-      ctx.fillStyle = '#111111'
-      ctx.font = 'bold 14px -apple-system, Helvetica, Arial, sans-serif'
-      ctx.fillText(label, margin + 10, y + 10)
-      ctx.font = '14px -apple-system, Helvetica, Arial, sans-serif'
-      if (lines) {
-        lines.forEach((ln, i) => ctx.fillText(ln, margin + labelColW + 12, y + 10 + i * 20))
-      } else {
-        ctx.fillText(value, margin + labelColW + 12, y + 10)
-      }
-    }
+    // Sets W-L pill, bottom-right of the header
+    const pillLabel = `${setsWon}-${setsLost} SETS`
+    ctx.font = 'bold 20px -apple-system, Helvetica, Arial, sans-serif'
+    const pillW = ctx.measureText(pillLabel).width + 40
+    const pillH = 44
+    const pillX = width - margin - pillW
+    const pillY = headerH - pillH - 24
+    ctx.fillStyle = 'rgba(255,255,255,0.18)'
+    roundedRect(pillX, pillY, pillW, pillH, pillH / 2)
+    ctx.fill()
+    ctx.fillStyle = '#ffffff'
+    ctx.fillText(pillLabel, pillX + 20, pillY + 11)
 
-    labeledRow('Tournament / finish', `${tournamentName}${finish ? ' — ' + finish : ''}`, rowH)
-    y += rowH
+    let y = headerH + sectionGap
 
-    // Went well / needs work as two side-by-side half-width cells
-    const halfW = (contentWidth - labelColW) / 2
-    ctx.fillStyle = headerTint
-    ctx.fillRect(margin, y, 90, noteRowH)
-    ctx.strokeRect(margin, y, 90, noteRowH)
-    ctx.fillStyle = '#111111'
-    ctx.font = 'bold 13px -apple-system, Helvetica, Arial, sans-serif'
-    ctx.fillText('Went well', margin + 8, y + 10)
-    ctx.strokeRect(margin + 90, y, halfW - 90 + labelColW - 90, noteRowH)
-    ctx.font = '13px -apple-system, Helvetica, Arial, sans-serif'
-    wentWellLines.forEach((ln, i) => ctx.fillText(ln, margin + 90 + 10, y + 10 + i * 20))
+    const tileCols = 3
+    const tileW = (contentWidth - tileGap * (tileCols - 1)) / tileCols
 
-    const col3X = margin + 90 + (halfW - 90 + labelColW - 90)
-    ctx.fillStyle = headerTint
-    ctx.fillRect(col3X, y, 110, noteRowH)
-    ctx.strokeRect(col3X, y, 110, noteRowH)
-    ctx.fillStyle = '#111111'
-    ctx.font = 'bold 13px -apple-system, Helvetica, Arial, sans-serif'
-    ctx.fillText('Needs work', col3X + 8, y + 10)
-    const col4X = col3X + 110
-    ctx.strokeRect(col4X, y, margin + contentWidth - col4X, noteRowH)
-    ctx.font = '13px -apple-system, Helvetica, Arial, sans-serif'
-    needsWorkLines.forEach((ln, i) => ctx.fillText(ln, col4X + 10, y + 10 + i * 20))
-    y += noteRowH + 10
-
-    function statTable(title: string, rows: { label: string; cells: (string | number)[]; isTeam?: boolean }[], headerExtra?: string) {
-      ctx.fillStyle = accent
-      ctx.font = 'bold 18px -apple-system, Helvetica, Arial, sans-serif'
-      ctx.fillText(title, margin, y)
-      y += 30
-      const nameColW = 150
-      const cols = ['Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', ...(headerExtra ? [headerExtra] : [])]
-      const colW = (contentWidth - nameColW) / cols.length
-      // Header row
-      ctx.fillStyle = headerTint
-      ctx.fillRect(margin, y, contentWidth, rowH)
-      ctx.strokeStyle = '#000000'
-      ctx.strokeRect(margin, y, nameColW, rowH)
-      ctx.fillStyle = '#111111'
+    // A labeled section heading: a small colored eyebrow pill ("TOURNAMENT"
+    // or "SEASON") above a bold title — so it's unmistakable which block of
+    // numbers is which, and which time range they cover.
+    function sectionHeading(eyebrow: string, title: string, color: string) {
       ctx.font = 'bold 12px -apple-system, Helvetica, Arial, sans-serif'
-      ctx.fillText('Player', margin + 8, y + 12)
-      cols.forEach((c, i) => {
-        const cx = margin + nameColW + i * colW
-        ctx.strokeRect(cx, y, colW, rowH)
-        ctx.fillText(c, cx + 6, y + 12)
-      })
-      y += rowH
-      // Data rows
-      ctx.font = '13px -apple-system, Helvetica, Arial, sans-serif'
-      for (const row of rows) {
-        ctx.fillStyle = row.isTeam ? lightTint(accent, 0.94) : '#ffffff'
-        ctx.fillRect(margin, y, contentWidth, rowH)
-        ctx.strokeStyle = '#000000'
-        ctx.strokeRect(margin, y, nameColW, rowH)
-        ctx.fillStyle = '#111111'
-        ctx.font = 'bold 13px -apple-system, Helvetica, Arial, sans-serif'
-        ctx.fillText(row.label, margin + 8, y + 10)
-        ctx.font = '13px -apple-system, Helvetica, Arial, sans-serif'
-        row.cells.forEach((v, i) => {
-          const cx = margin + nameColW + i * colW
-          ctx.strokeRect(cx, y, colW, rowH)
-          ctx.fillText(String(v), cx + 6, y + 10)
-        })
-        y += rowH
-      }
+      const ew = ctx.measureText(eyebrow).width + 24
+      roundedRect(margin, y, ew, 24, 12)
+      ctx.fillStyle = color
+      ctx.fill()
+      ctx.fillStyle = '#ffffff'
+      ctx.fillText(eyebrow, margin + 12, y + 6)
+      y += 30
+      ctx.fillStyle = '#111111'
+      ctx.font = '900 22px -apple-system, Helvetica, Arial, sans-serif'
+      ctx.fillText(title, margin, y)
+      y += 34
     }
 
-    statTable('Team Stats', [{
-      label: 'Whole Team', isTeam: true,
-      cells: [teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
-        teamRow.attackErrors, teamRow.assists, teamRow.digs, teamRow.blocks, `${setsWon}-${setsLost}`],
-    }], 'Sets W-L')
-    y += 14
+    function tileGrid(statsRow: StatRow, tintColor: string, numberColor: string) {
+      const tiles = [
+        { emoji: '🔪', value: String(statsRow.kills), label: 'KILLS' },
+        { emoji: '🎯', value: String(statsRow.aces), label: 'ACES' },
+        { emoji: '🛡️', value: String(statsRow.digs), label: 'DIGS' },
+        { emoji: '🧱', value: String(statsRow.blocks), label: 'BLOCKS' },
+        { emoji: '🤝', value: String(statsRow.assists), label: 'ASSISTS' },
+        { emoji: '🏐', value: statsRow.servePct, label: 'SERVE %' },
+      ]
+      tiles.forEach((t, i) => {
+        const col = i % tileCols
+        const row = Math.floor(i / tileCols)
+        const tx = margin + col * (tileW + tileGap)
+        const ty = y + row * (tileRowH + tileGap)
+        roundedRect(tx, ty, tileW, tileRowH, 18)
+        ctx.fillStyle = tintColor
+        ctx.fill()
+        ctx.font = '32px -apple-system, Helvetica, Arial, sans-serif'
+        ctx.fillStyle = '#111111'
+        ctx.textAlign = 'center'
+        ctx.fillText(t.emoji, tx + tileW / 2, ty + 18)
+        ctx.font = '900 34px -apple-system, Helvetica, Arial, sans-serif'
+        ctx.fillStyle = numberColor
+        ctx.fillText(t.value, tx + tileW / 2, ty + 58)
+        ctx.font = 'bold 13px -apple-system, Helvetica, Arial, sans-serif'
+        ctx.fillStyle = '#555555'
+        ctx.fillText(t.label, tx + tileW / 2, ty + 106)
+        ctx.textAlign = 'left'
+      })
+      y += tileBlockH
+    }
 
-    statTable(`Player Stats — ${scopeLabel}`, playerRows.map(row => ({
-      label: row.label,
-      cells: [row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills, row.attackErrors, row.assists, row.digs, row.blocks],
-    })))
+    const tourneyTint = lightTint(accent, 0.9)
+    const seasonTint = lightTint(accent2, 0.9)
+
+    // ── Tournament section ──
+    sectionHeading('THIS TOURNAMENT', `⭐ ${whoLabel} TOURNAMENT STATS`, accent)
+    tileGrid(tourneyHeadline, tourneyTint, accent)
+
+    // ── Tournament Stars leaderboard (team scope only) ──
+    if (starsH) {
+      y += sectionGap
+      ctx.fillStyle = '#111111'
+      ctx.font = '900 20px -apple-system, Helvetica, Arial, sans-serif'
+      ctx.fillText('🏆 TOURNAMENT STARS', margin, y)
+      y += 34
+      const starW = (contentWidth - tileGap * (stars.length - 1)) / stars.length
+      stars.forEach((s, i) => {
+        const sx = margin + i * (starW + tileGap)
+        roundedRect(sx, y, starW, starsH - 34, 18)
+        ctx.fillStyle = tourneyTint
+        ctx.fill()
+        ctx.textAlign = 'center'
+        ctx.font = '28px -apple-system, Helvetica, Arial, sans-serif'
+        ctx.fillStyle = '#111111'
+        ctx.fillText(s.emoji, sx + starW / 2, y + 14)
+        ctx.font = 'bold 15px -apple-system, Helvetica, Arial, sans-serif'
+        ctx.fillStyle = accent
+        ctx.fillText(s.entry!.player.name.split(' ')[0], sx + starW / 2, y + 52)
+        ctx.font = '900 20px -apple-system, Helvetica, Arial, sans-serif'
+        ctx.fillStyle = '#111111'
+        ctx.fillText(s.value(s.entry!), sx + starW / 2, y + 74)
+        ctx.textAlign = 'left'
+      })
+      y += starsH - 34
+    }
+
+    // ── Season section ──
+    y += sectionGap
+    sectionHeading('SEASON TO DATE', `📈 ${whoLabel} SEASON STATS`, accent2)
+    tileGrid(seasonHeadline, seasonTint, accent2)
+
+    // ── Footer band ──
+    y += sectionGap
+    const footerGrad = ctx.createLinearGradient(0, y, width, y + footerH)
+    footerGrad.addColorStop(0, accent2)
+    footerGrad.addColorStop(1, accent)
+    ctx.fillStyle = footerGrad
+    ctx.fillRect(0, y, width, footerH)
+    ctx.fillStyle = '#ffffff'
+    ctx.font = 'bold 18px -apple-system, Helvetica, Arial, sans-serif'
+    ctx.textAlign = 'center'
+    ctx.fillText(`GREAT WEEKEND, ${teamName.toUpperCase()}! 🏐`, width / 2, y + footerH / 2 - 11)
+    ctx.textAlign = 'left'
 
     const blob = dataUrlToBlob(canvas.toDataURL('image/png'))
-    shareOrDownload(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_report.png`, 'image/png')
+    const who = scopedPlayer ? scopedPlayer.name.replace(/\s+/g, '_') : 'Team'
+    shareOrDownload(blob, `${tournamentName.replace(/[^\w-]+/g, '_')}_${who}.png`, 'image/png')
   }
 
   return (
