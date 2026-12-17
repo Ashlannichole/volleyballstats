@@ -69,13 +69,20 @@ function teamStats(matches: Match[]) {
   return buildTeamSummary(matches)
 }
 
+// A match's W/L/T comes straight from its set counts (ourScore/theirScore
+// are literally sets won) — no separate input needed. Pool play is often
+// a fixed 2 sets regardless of who's ahead, so a 1-1 split is a genuine
+// tie, not a loss; a 3rd set being played at all means the format wanted
+// a real decision, so 2-1 (either way) counts as a normal win/loss.
 function winLoss(matches: Match[]) {
-  let w = 0, l = 0
+  let w = 0, l = 0, t = 0
   for (const m of matches) {
-    if (Number(m.ourScore) > Number(m.theirScore)) w++
-    else l++
+    const our = Number(m.ourScore), their = Number(m.theirScore)
+    if (our > their) w++
+    else if (their > our) l++
+    else t++
   }
-  return { w, l }
+  return { w, l, t }
 }
 
 // Simple inline sparkline SVG
@@ -146,7 +153,7 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
   }
 
   const tournaments = groupByTournament(matches)
-  const { w: totalW, l: totalL } = winLoss(matches)
+  const { w: totalW, l: totalL, t: totalT } = winLoss(matches)
   const totalSets = matches.reduce((n, m) => n + m.sets.length, 0)
   const team = teamStats(matches)
 
@@ -193,13 +200,27 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
                 <p className="text-4xl font-black text-red-400">{totalL}</p>
                 <p className="text-gray-500 text-xs">Losses</p>
               </div>
+              {totalT > 0 && (
+                <>
+                  <div className="text-gray-600 text-2xl font-light">–</div>
+                  <div className="text-center">
+                    <p className="text-4xl font-black text-gray-400">{totalT}</p>
+                    <p className="text-gray-500 text-xs">Ties</p>
+                  </div>
+                </>
+              )}
               <div className="ml-auto text-right">
                 <p className="text-white font-bold text-lg">
-                  {totalW + totalL > 0 ? ((totalW / (totalW + totalL)) * 100).toFixed(0) : 0}%
+                  {totalW + totalL + totalT > 0 ? ((totalW / (totalW + totalL + totalT)) * 100).toFixed(0) : 0}%
                 </p>
                 <p className="text-gray-500 text-xs">Win rate</p>
               </div>
             </div>
+            {totalT > 0 && (
+              <p className="text-gray-600 text-[10px] mt-2">
+                A tie is a 2-set pool match split 1-1 — no 3rd set means no decision. A 3rd set played always counts as a real win/loss.
+              </p>
+            )}
           </div>
 
           {/* Team averages */}
@@ -401,7 +422,7 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
 
           {/* Tournament-by-tournament breakdown */}
           {tournaments.map((t, ti) => {
-            const { w, l } = winLoss(t.matches)
+            const { w, l, t: ties } = winLoss(t.matches)
             const ts = buildTeamSummary(t.matches)
             const firstDate = t.matches[0].date
             return (
@@ -419,6 +440,10 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
                     <span className="text-green-400 font-black">{w}W</span>
                     <span className="text-gray-600">–</span>
                     <span className="text-red-400 font-black">{l}L</span>
+                    {ties > 0 && <>
+                      <span className="text-gray-600">–</span>
+                      <span className="text-gray-400 font-black">{ties}T</span>
+                    </>}
                   </div>
                   <button onClick={() => setSelectedTournament({ name: t.name, matches: t.matches })}
                     className="tap-btn shrink-0 text-[11px] font-bold px-2.5 py-1.5 rounded-lg bg-vr-900/50 border border-vr-600/40 text-vr-300">
@@ -429,11 +454,13 @@ export default function SeasonStats({ matches, players, practices = [], notes = 
                 {/* Match list */}
                 <div className="divide-y divide-white/5">
                   {t.matches.map(m => {
-                    const won = Number(m.ourScore) > Number(m.theirScore)
+                    const our = Number(m.ourScore), their = Number(m.theirScore)
+                    const won = our > their
+                    const lost = their > our
                     return (
                       <div key={m.id} className="px-4 py-2.5 flex items-center gap-3">
-                        <span className={`text-xs font-black w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${won ? 'bg-green-800 text-green-300' : 'bg-red-900 text-red-300'}`}>
-                          {won ? 'W' : 'L'}
+                        <span className={`text-xs font-black w-5 h-5 rounded-full flex items-center justify-center shrink-0 ${won ? 'bg-green-800 text-green-300' : lost ? 'bg-red-900 text-red-300' : 'bg-gray-700 text-gray-300'}`}>
+                          {won ? 'W' : lost ? 'L' : 'T'}
                         </span>
                         <span className="text-gray-300 text-sm flex-1 truncate">{m.opponent}</span>
                         <span className="text-white font-semibold text-sm shrink-0">{m.ourScore}–{m.theirScore}</span>
