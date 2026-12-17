@@ -164,6 +164,22 @@ export default function App() {
     return Array.from(byId.values())
   }
 
+  // Merge an array deduped by plain id (practices, player notes)
+  function mergeById<T extends { id: string }>(local: T[], incoming: T[]): T[] {
+    const byId = new Map(local.map(x => [x.id, x]))
+    for (const x of incoming) if (!byId.has(x.id)) byId.set(x.id, x)
+    return Array.from(byId.values())
+  }
+
+  // Tournament reviews are keyed by tournament name, not id — two coaches
+  // can independently save a review for the same tournament under different
+  // ids, and those should reconcile into one entry, not duplicate.
+  function mergeReviews(local: TournamentReview[], incoming: TournamentReview[]): TournamentReview[] {
+    const byTournament = new Map(local.map(r => [r.tournament, r]))
+    for (const r of incoming) if (!byTournament.has(r.tournament)) byTournament.set(r.tournament, r)
+    return Array.from(byTournament.values())
+  }
+
   // Merge an incoming array into a localStorage key, deduping by id
   function mergeToLocalStorage(key: string, incoming: { id: string }[]) {
     try {
@@ -182,10 +198,14 @@ export default function App() {
       if (!res.ok) return
       const data = await res.json() as {
         matches: Match[]; players: Player[]
+        practices?: PracticeSession[]; playerNotes?: PlayerNote[]; tournamentReviews?: TournamentReview[]
         scoutSessions?: { id: string }[]; calEvents?: { id: string }[]; practicePlans?: { id: string }[]
       }
       setMatches(prev => mergeMatches(prev, data.matches ?? []))
       setPlayers(prev => mergePlayers(prev, data.players ?? []))
+      if (data.practices?.length)         setPractices(prev => mergeById(prev, data.practices!))
+      if (data.playerNotes?.length)       setPlayerNotes(prev => mergeById(prev, data.playerNotes!))
+      if (data.tournamentReviews?.length) setTournamentReviews(prev => mergeReviews(prev, data.tournamentReviews!))
       if (data.scoutSessions?.length) mergeToLocalStorage('vb_scouting', data.scoutSessions)
       if (data.calEvents?.length)     mergeToLocalStorage('vb_calendar', data.calEvents)
       if (data.practicePlans?.length) mergeToLocalStorage('vb_plans',    data.practicePlans)
@@ -213,7 +233,7 @@ export default function App() {
   function schedulePush(
     m: Match[], p: Player[], pr: PracticeSession[],
     m2: Match[], p2: Player[], pr2: PracticeSession[],
-    s: TeamSettings,
+    s: TeamSettings, pn: PlayerNote[], tr: TournamentReview[],
   ) {
     if (!session) return
     if (pushTimer.current) clearTimeout(pushTimer.current)
@@ -224,6 +244,10 @@ export default function App() {
         settings: s,
       })
       // Also push team 1 data to shared team blob so other coaches get it
+      // (practices, player notes, and tournament reviews/finish-placement
+      // were previously missing here, so a coach who joined via team code
+      // never saw another coach's practice stats, notes, or the tournament
+      // recap she'd want to send out)
       const ct = coachTeamRef.current
       if (ct) {
         const scoutSessions = JSON.parse(localStorage.getItem('vb_scouting') ?? '[]')
@@ -232,15 +256,19 @@ export default function App() {
         fetch('/api/team?action=push', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ code: ct.code, matches: m, players: p, scoutSessions, calEvents, practicePlans }),
+          body: JSON.stringify({
+            code: ct.code, matches: m, players: p, practices: pr,
+            playerNotes: pn, tournamentReviews: tr,
+            scoutSessions, calEvents, practicePlans,
+          }),
         }).catch(() => {})
       }
     }, 1500)
   }
 
   useEffect(() => {
-    if (session) schedulePush(matches, players, practices, matches2, players2, practices2, teamSettings)
-  }, [matches, players, practices, matches2, players2, practices2, teamSettings])
+    if (session) schedulePush(matches, players, practices, matches2, players2, practices2, teamSettings, playerNotes, tournamentReviews)
+  }, [matches, players, practices, matches2, players2, practices2, teamSettings, playerNotes, tournamentReviews])
 
   // Auto-pull team data silently on app load (if already signed in and in a team)
   useEffect(() => {
