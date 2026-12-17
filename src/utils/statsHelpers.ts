@@ -52,6 +52,14 @@ export function servePct(s: PlayerStats): string {
   return (((s.aces) / s.serveAttempts) * 100).toFixed(1) + '%'
 }
 
+// Traditional "serving percentage" — what share of serves stayed in play
+// (weren't an error), regardless of whether they scored an ace. Distinct
+// from servePct() above, which is really an ace rate.
+export function servingPct(s: PlayerStats): string {
+  if (s.serveAttempts === 0) return '—'
+  return (((s.serveAttempts - s.serveErrors) / s.serveAttempts) * 100).toFixed(1) + '%'
+}
+
 export function passAvg(s: PlayerStats): string {
   if (s.passAttempts === 0) return '—'
   return (s.passRatingTotal / s.passAttempts).toFixed(2)
