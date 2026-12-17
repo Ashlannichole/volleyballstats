@@ -155,23 +155,6 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
   const setsWon = matches.reduce((n, m) => n + (Number(m.ourScore) || 0), 0)
   const setsLost = matches.reduce((n, m) => n + (Number(m.theirScore) || 0), 0)
 
-  // Matches from the same weekend that aren't tagged with this tournament's
-  // name — their stats count toward Season totals but are silently missing
-  // from the totals above, which otherwise looks like a bug rather than a
-  // data-entry gap. Caught by date proximity (within a day of this
-  // tournament's own match dates) rather than requiring an exact tag.
-  const DAY_MS = 24 * 60 * 60 * 1000
-  const tourneyDates = matches.map(m => new Date(m.date).getTime())
-  const minDate = Math.min(...tourneyDates)
-  const maxDate = Math.max(...tourneyDates)
-  const includedIds = new Set(matches.map(m => m.id))
-  const strayMatches = seasonMatches
-    .filter(m => !includedIds.has(m.id))
-    .filter(m => {
-      const t = new Date(m.date).getTime()
-      return t >= minDate - DAY_MS && t <= maxDate + DAY_MS
-    })
-
   const teamTotals = players.reduce((acc, p) => mergeStats(acc, aggregatePlayerStats(p.id, matches)), EMPTY_STATS())
   const teamRow = toRow('Whole Team', teamTotals)
 
@@ -496,22 +479,6 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
 
       <h2 className="text-2xl font-bold text-white mb-1">{tournamentName}</h2>
       <p className="text-gray-500 text-sm mb-5">Tournament Report · {matches.length} match{matches.length === 1 ? '' : 'es'}</p>
-
-      {strayMatches.length > 0 && (
-        <div className="bg-amber-900/20 border border-amber-700/40 rounded-2xl p-4 mb-4">
-          <p className="text-amber-300 text-sm font-bold mb-1">
-            ⚠️ {strayMatches.length} match{strayMatches.length === 1 ? '' : 'es'} from this weekend {strayMatches.length === 1 ? "isn't" : "aren't"} counted above
-          </p>
-          <p className="text-amber-200/70 text-xs mb-2">
-            {strayMatches.length === 1 ? 'It' : 'They'} {strayMatches.length === 1 ? "isn't" : "aren't"} tagged "{tournamentName}" as the Tournament name, so {strayMatches.length === 1 ? 'its' : 'their'} stats are missing from the totals here (though they still count toward Season totals). Open History and set the Tournament field below to fix it:
-          </p>
-          <ul className="text-amber-100/90 text-xs space-y-0.5">
-            {strayMatches.map(m => (
-              <li key={m.id}>• {m.date} vs {m.opponent} — currently tagged "{m.tournament?.trim() || '(blank)'}"</li>
-            ))}
-          </ul>
-        </div>
-      )}
 
       {/* Coach notes */}
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4 space-y-3">
