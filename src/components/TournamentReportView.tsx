@@ -1,7 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import type { Match, Player, PlayerStats, TournamentReview } from '../types'
 import { EMPTY_STATS } from '../types'
-import { aggregatePlayerStats, mergeStats, servePct, servingPct, passAvg, passPct } from '../utils/statsHelpers'
+import { aggregatePlayerStats, mergeStats, servePct, servingPct, passAvg } from '../utils/statsHelpers'
 import { loadSettings } from '../utils/settings'
 
 function hexToRgbTuple(hex: string): [number, number, number] {
@@ -38,7 +38,6 @@ interface StatRow {
   aces: number
   serveErrors: number
   passAvg: string
-  passPct: string
   kills: number
   attackErrors: number
   assists: number
@@ -54,7 +53,6 @@ function toRow(label: string, s: PlayerStats): StatRow {
     aces: s.aces,
     serveErrors: s.serveErrors,
     passAvg: passAvg(s),
-    passPct: passPct(s),
     kills: s.kills,
     attackErrors: s.attackErrors,
     assists: s.settingAssists,
@@ -120,7 +118,6 @@ const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
   { key: 'aces', label: 'Aces' },
   { key: 'serveErrors', label: 'Serve Err' },
   { key: 'passAvg', label: 'Pass Avg' },
-  { key: 'passPct', label: 'Pass %' },
   { key: 'kills', label: 'Kills' },
   { key: 'attackErrors', label: 'Att Err' },
   { key: 'assists', label: 'Assists' },
@@ -178,14 +175,14 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     lines.push(['Needs Work', csvCell(needsWork)].join(','))
     lines.push('')
     lines.push(csvCell('Team Stats'))
-    lines.push(['Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Pass %', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
-    lines.push([teamRow.servingPct, teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.passPct, teamRow.kills,
+    lines.push(['Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', 'Sets W-L'].join(','))
+    lines.push([teamRow.servingPct, teamRow.servePct, teamRow.aces, teamRow.serveErrors, teamRow.passAvg, teamRow.kills,
       teamRow.attackErrors, teamRow.assists, teamRow.digs, teamRow.blocks, `${setsWon}-${setsLost}`].join(','))
     lines.push('')
     lines.push(csvCell(`Player Stats (${scopeLabel})`))
-    lines.push(['Player', 'Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Pass %', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
+    lines.push(['Player', 'Serving %', 'Ace %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks'].join(','))
     for (const row of playerRows) {
-      lines.push([csvCell(row.label), row.servingPct, row.servePct, row.aces, row.serveErrors, row.passAvg, row.passPct, row.kills,
+      lines.push([csvCell(row.label), row.servingPct, row.servePct, row.aces, row.serveErrors, row.passAvg, row.kills,
         row.attackErrors, row.assists, row.digs, row.blocks].join(','))
     }
     const blob = new Blob([lines.join('\n')], { type: 'text/csv' })
@@ -258,10 +255,10 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     const tileRowH = 150
     const tileGap = 16
     const tileCols = 3
-    // Pass % only gets its own tile when there's real serve-receive data for
-    // that scope/timeframe — a girl who never passes shouldn't show a blank
-    // "—" tile on her own report card, so the tile (and the row it needs) is
-    // just left off instead.
+    // The passing tile only shows up when there's real serve-receive data
+    // for that scope/timeframe — a girl who never passes shouldn't show a
+    // blank "—" tile on her own report card, so the tile (and the row it
+    // needs) is just left off instead.
     const tourneyTileRows = tileRowsFor(tourneyHeadline)
     const seasonTileRows = tileRowsFor(seasonHeadline)
     const tourneyTileBlockH = tourneyTileRows * tileRowH + (tourneyTileRows - 1) * tileGap
@@ -364,7 +361,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
         { emoji: '🤝', value: String(statsRow.assists), label: 'ASSISTS' },
         { emoji: '🏐', value: statsRow.servePct, label: 'ACE %' },
       ]
-      if (statsRow.passPct !== '—') tiles.push({ emoji: '🙌', value: statsRow.passPct, label: 'PASS %' })
+      if (statsRow.passAvg !== '—') tiles.push({ emoji: '🙌', value: Number(statsRow.passAvg).toFixed(1), label: 'PASSING' })
       return tiles
     }
 
@@ -512,7 +509,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4">
         <p className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-3">Team Stats</p>
         <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[680px]">
+          <table className="w-full text-sm min-w-[620px]">
             <thead>
               <tr className="text-gray-500 text-xs">
                 {STAT_COLS.map(c => <th key={c.key} className="text-center px-2 py-1">{c.label}</th>)}
@@ -538,7 +535,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
           <p className="text-gray-600 text-sm">No recorded stats for this tournament yet.</p>
         ) : (
           <div className="overflow-x-auto">
-            <table className="w-full text-sm min-w-[720px]">
+            <table className="w-full text-sm min-w-[660px]">
               <thead>
                 <tr className="text-gray-500 text-xs">
                   <th className="text-left py-1 pr-3">Player</th>
