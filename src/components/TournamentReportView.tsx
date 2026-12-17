@@ -1,8 +1,23 @@
-import { useState } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import type { Match, Player, PlayerStats, TournamentReview } from '../types'
 import { EMPTY_STATS } from '../types'
 import { aggregatePlayerStats, mergeStats, servePct, passAvg } from '../utils/statsHelpers'
 import { loadSettings } from '../utils/settings'
+
+function hexToRgbTuple(hex: string): [number, number, number] {
+  const m = hex.replace('#', '').match(/.{1,2}/g)
+  if (!m || m.length < 3) return [74, 29, 138]
+  return [parseInt(m[0], 16), parseInt(m[1], 16), parseInt(m[2], 16)]
+}
+
+// A pale tint of a brand color for table header/label cell backgrounds —
+// so the report reflects the team's own colors instead of a fixed lavender,
+// regardless of what primaryColor a coach has picked.
+function lightTint(hex: string, amount = 0.88): string {
+  const [r, g, b] = hexToRgbTuple(hex)
+  const mix = (c: number) => Math.round(c + (255 - c) * amount)
+  return `rgb(${mix(r)}, ${mix(g)}, ${mix(b)})`
+}
 
 interface Props {
   tournamentName: string
@@ -131,6 +146,19 @@ export default function TournamentReportView({ tournamentName, matches, players,
   const [dirty, setDirty] = useState(false)
   const [scope, setScope] = useState<Scope>('team')
 
+  // Preloaded once on mount (not inside the export tap) so the PNG export
+  // can draw it synchronously — an <img> load is async, and firing it from
+  // inside the click handler would break the same Safari "user gesture"
+  // requirement that canvas.toBlob() used to break (see shareOrDownload).
+  const logoImgRef = useRef<HTMLImageElement | null>(null)
+  useEffect(() => {
+    const dataUrl = localStorage.getItem('vb_team_logo')
+    if (!dataUrl) return
+    const img = new Image()
+    img.onload = () => { logoImgRef.current = img }
+    img.src = dataUrl
+  }, [])
+
   function saveNotes() {
     onSaveReview({ id: review?.id, tournament: tournamentName, finish, wentWell, needsWork })
     setDirty(false)
@@ -176,7 +204,11 @@ export default function TournamentReportView({ tournamentName, matches, players,
   }
 
   function exportImage() {
-    const accent = loadSettings().primaryColor || '#4a1d8a'
+    const settings = loadSettings()
+    const accent = settings.primaryColor || '#4a1d8a'
+    const accent2 = settings.secondaryColor || accent
+    const headerTint = lightTint(accent)
+    const logoImg = logoImgRef.current
     const width = 1000
     const margin = 44
     const contentWidth = width - margin * 2
@@ -215,17 +247,33 @@ export default function TournamentReportView({ tournamentName, matches, players,
 
     let y = margin
 
-    // Title
-    ctx.fillStyle = accent
+    // Title — a left-to-right gradient between the team's two brand colors
+    const titleGradient = ctx.createLinearGradient(margin, 0, margin + 340, 0)
+    titleGradient.addColorStop(0, accent)
+    titleGradient.addColorStop(1, accent2)
+    ctx.fillStyle = titleGradient
     ctx.font = 'bold 28px -apple-system, Helvetica, Arial, sans-serif'
     ctx.textBaseline = 'top'
     ctx.fillText('Tournament Review', margin, y)
+
+    // Team logo, if one's been uploaded in Settings — fit into a square box
+    // in the top-right, preserving aspect ratio.
+    if (logoImg && logoImg.naturalWidth > 0) {
+      const box = 64
+      const scale = Math.min(box / logoImg.naturalWidth, box / logoImg.naturalHeight)
+      const lw = logoImg.naturalWidth * scale
+      const lh = logoImg.naturalHeight * scale
+      const lx = margin + contentWidth - box + (box - lw) / 2
+      const ly = y + (box - lh) / 2
+      ctx.drawImage(logoImg, lx, ly, lw, lh)
+    }
+
     y += 56
 
     const labelColW = 190
 
     function labeledRow(label: string, value: string, h: number, lines?: string[]) {
-      ctx.fillStyle = '#ede9fe'
+      ctx.fillStyle = headerTint
       ctx.fillRect(margin, y, labelColW, h)
       ctx.strokeStyle = '#000000'
       ctx.lineWidth = 1
@@ -247,7 +295,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
 
     // Went well / needs work as two side-by-side half-width cells
     const halfW = (contentWidth - labelColW) / 2
-    ctx.fillStyle = '#ede9fe'
+    ctx.fillStyle = headerTint
     ctx.fillRect(margin, y, 90, noteRowH)
     ctx.strokeRect(margin, y, 90, noteRowH)
     ctx.fillStyle = '#111111'
@@ -258,7 +306,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
     wentWellLines.forEach((ln, i) => ctx.fillText(ln, margin + 90 + 10, y + 10 + i * 20))
 
     const col3X = margin + 90 + (halfW - 90 + labelColW - 90)
-    ctx.fillStyle = '#ede9fe'
+    ctx.fillStyle = headerTint
     ctx.fillRect(col3X, y, 110, noteRowH)
     ctx.strokeRect(col3X, y, 110, noteRowH)
     ctx.fillStyle = '#111111'
@@ -279,7 +327,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
       const cols = ['Serve %', 'Aces', 'Serve Err', 'Pass Avg', 'Kills', 'Att Err', 'Assists', 'Digs', 'Blocks', ...(headerExtra ? [headerExtra] : [])]
       const colW = (contentWidth - nameColW) / cols.length
       // Header row
-      ctx.fillStyle = '#ede9fe'
+      ctx.fillStyle = headerTint
       ctx.fillRect(margin, y, contentWidth, rowH)
       ctx.strokeStyle = '#000000'
       ctx.strokeRect(margin, y, nameColW, rowH)
@@ -295,7 +343,7 @@ export default function TournamentReportView({ tournamentName, matches, players,
       // Data rows
       ctx.font = '13px -apple-system, Helvetica, Arial, sans-serif'
       for (const row of rows) {
-        ctx.fillStyle = row.isTeam ? '#f5f3ff' : '#ffffff'
+        ctx.fillStyle = row.isTeam ? lightTint(accent, 0.94) : '#ffffff'
         ctx.fillRect(margin, y, contentWidth, rowH)
         ctx.strokeStyle = '#000000'
         ctx.strokeRect(margin, y, nameColW, rowH)
