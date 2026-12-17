@@ -130,6 +130,7 @@ const STAT_COLS: { key: keyof Omit<StatRow, 'label'>; label: string }[] = [
 
 export default function TournamentReportView({ tournamentName, matches, seasonMatches, players, review, onSaveReview, onBack }: Props) {
   const [finish, setFinish] = useState(review?.finish ?? '')
+  const [overallFinish, setOverallFinish] = useState(review?.overallFinish ?? '')
   const [wentWell, setWentWell] = useState(review?.wentWell ?? '')
   const [needsWork, setNeedsWork] = useState(review?.needsWork ?? '')
   const [dirty, setDirty] = useState(false)
@@ -149,7 +150,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
   }, [])
 
   function saveNotes() {
-    onSaveReview({ id: review?.id, tournament: tournamentName, finish, wentWell, needsWork })
+    onSaveReview({ id: review?.id, tournament: tournamentName, finish, overallFinish, wentWell, needsWork })
     setDirty(false)
   }
 
@@ -174,6 +175,7 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
     const lines: string[] = []
     lines.push(csvCell('Tournament Review'))
     lines.push(['Tournament / Finish', csvCell(`${tournamentName}${finish ? ' — ' + finish : ''}`)].join(','))
+    lines.push(['Overall Tournament Finish', csvCell(overallFinish)].join(','))
     lines.push(['Went Well', csvCell(wentWell)].join(','))
     lines.push(['Needs Work', csvCell(needsWork)].join(','))
     lines.push('')
@@ -315,9 +317,13 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
 
     ctx.font = 'bold 18px -apple-system, Helvetica, Arial, sans-serif'
     ctx.fillStyle = 'rgba(255,255,255,0.9)'
+    // Overall tournament standing (e.g. "5th of 32 teams") and division/pool
+    // placement (e.g. "3rd place in Silver A") are two different things —
+    // show both together when a coach has filled in either one.
+    const finishParts = [overallFinish, finish].filter(Boolean)
     const subtitle = scopedPlayer
-      ? `🏐 ${tournamentName}${finish ? ' — ' + finish : ''}`
-      : (finish ? `🏆 ${finish}` : 'Tournament Recap')
+      ? `🏐 ${tournamentName}${finishParts.length ? ' — ' + finishParts.join(' · ') : ''}`
+      : (finishParts.length ? `🏆 ${finishParts.join(' · ')}` : 'Tournament Recap')
     ctx.fillText(subtitle, hx, 122)
 
     // Sets W-L pill, bottom-right of the header
@@ -468,7 +474,13 @@ export default function TournamentReportView({ tournamentName, matches, seasonMa
       {/* Coach notes */}
       <div className="bg-navy-700 border border-white/10 rounded-2xl p-4 mb-4 space-y-3">
         <div>
-          <label className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-1 block">Finish / Placement</label>
+          <label className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-1 block">Overall Tournament Finish</label>
+          <input value={overallFinish} onChange={e => { setOverallFinish(e.target.value); setDirty(true) }}
+            placeholder="e.g. 5th of 32 teams"
+            className="w-full bg-navy-600 border border-white/20 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-pb-500" />
+        </div>
+        <div>
+          <label className="text-gray-500 text-xs font-bold uppercase tracking-widest mb-1 block">Division / Pool Finish</label>
           <input value={finish} onChange={e => { setFinish(e.target.value); setDirty(true) }}
             placeholder="e.g. 3rd place in Silver A"
             className="w-full bg-navy-600 border border-white/20 rounded-xl px-3 py-2 text-white text-sm outline-none focus:border-pb-500" />
