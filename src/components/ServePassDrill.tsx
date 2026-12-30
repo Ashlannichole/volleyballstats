@@ -41,6 +41,78 @@ const PASS_RATINGS = [
   { value: 3, label: '3', color: 'bg-green-900/40 border-green-600/50 text-green-300' },
 ]
 
+// Each passer's own running "score" — same idea as the Pressure Serve
+// Receive drill (start at 10, a great pass earns a point, a shank/ace costs
+// one), just without the single-active-passer rotation: everyone keeps her
+// own score live, all at once, since any girl can be tapped at any time here.
+const SCORE_START = 10
+const SCORE_MAX = 10
+const SCORE_MIN = 0
+function scoreDelta(rating: number): number {
+  if (rating === 3) return 1
+  if (rating === 0) return -1
+  return 0
+}
+
+function ServerCard({ p, ps, onTap, compact }: {
+  p: Player; ps: PlayerStats; onTap: (playerId: string, outcome: 'ace' | 'in' | 'error') => void; compact?: boolean
+}) {
+  const pct = ps.serveAttempts > 0 ? Math.round(((ps.serveAttempts - ps.serveErrors) / ps.serveAttempts) * 100) : null
+  return (
+    <div className={`bg-navy-800 border border-white/10 rounded-2xl flex items-center gap-2 ${compact ? 'p-2 flex-col items-stretch' : 'p-3'}`}>
+      <div className="flex-1 min-w-0">
+        <p className={`text-white font-bold truncate ${compact ? 'text-xs' : 'text-sm'}`}>#{p.number} {p.name}</p>
+        <p className="text-gray-500 text-[11px]">
+          {ps.serveAttempts} srv · {ps.aces} ace{ps.aces === 1 ? '' : 's'} · {ps.serveErrors} err
+          {pct !== null && ` · ${pct}%`}
+        </p>
+      </div>
+      <div className={`flex gap-1.5 shrink-0 ${compact ? 'w-full' : ''}`}>
+        <button onClick={() => onTap(p.id, 'ace')}
+          className={`tap-btn rounded-xl text-xs font-bold bg-yellow-900/40 border border-yellow-600/50 text-yellow-300 ${compact ? 'flex-1 py-2' : 'px-3 py-2.5'}`}>
+          Ace
+        </button>
+        <button onClick={() => onTap(p.id, 'in')}
+          className={`tap-btn rounded-xl text-xs font-bold bg-navy-700 border border-white/10 text-gray-300 ${compact ? 'flex-1 py-2' : 'px-3 py-2.5'}`}>
+          In
+        </button>
+        <button onClick={() => onTap(p.id, 'error')}
+          className={`tap-btn rounded-xl text-xs font-bold bg-red-900/40 border border-red-600/50 text-red-300 ${compact ? 'flex-1 py-2' : 'px-3 py-2.5'}`}>
+          Err
+        </button>
+      </div>
+    </div>
+  )
+}
+
+function PasserCard({ p, ps, score, onTap, compact }: {
+  p: Player; ps: PlayerStats; score: number; onTap: (playerId: string, rating: number) => void; compact?: boolean
+}) {
+  const avg = ps.passAttempts > 0 ? (ps.passRatingTotal / ps.passAttempts).toFixed(1) : '—'
+  return (
+    <div className={`bg-navy-800 border border-white/10 rounded-2xl flex items-center gap-2 ${compact ? 'p-2 flex-col items-stretch' : 'p-3'}`}>
+      <div className="flex-1 min-w-0 flex items-center gap-2">
+        <div className="flex-1 min-w-0">
+          <p className={`text-white font-bold truncate ${compact ? 'text-xs' : 'text-sm'}`}>#{p.number} {p.name}</p>
+          <p className="text-gray-500 text-[11px]">{avg} avg · {ps.passAttempts} pass{ps.passAttempts === 1 ? '' : 'es'}</p>
+        </div>
+        <div className={`shrink-0 rounded-lg px-2 py-1 text-center ${score <= 3 ? 'bg-red-900/40 border border-red-600/50' : score >= 8 ? 'bg-green-900/40 border border-green-600/50' : 'bg-cyan-900/40 border border-cyan-600/50'}`}>
+          <p className={`font-black leading-none ${score <= 3 ? 'text-red-300' : score >= 8 ? 'text-green-300' : 'text-cyan-300'} ${compact ? 'text-sm' : 'text-base'}`}>{score}</p>
+          <p className="text-gray-500 text-[8px] font-bold uppercase tracking-wide leading-none mt-0.5">Score</p>
+        </div>
+      </div>
+      <div className={`flex gap-1.5 shrink-0 ${compact ? 'w-full' : ''}`}>
+        {PASS_RATINGS.map(r => (
+          <button key={r.value} onClick={() => onTap(p.id, r.value)}
+            className={`tap-btn rounded-xl text-sm font-black border ${r.color} ${compact ? 'flex-1 h-9' : 'w-9 h-9'}`}>
+            {r.label}
+          </button>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 export default function ServePassDrill({ players, onSave, onCancel }: Props) {
   const [screen, setScreen] = useState<'setup' | 'drill'>('setup')
   const [setupStep, setSetupStep] = useState<'choose' | 'create-role' | 'waiting' | 'join'>('choose')
@@ -53,7 +125,7 @@ export default function ServePassDrill({ players, onSave, onCancel }: Props) {
 
   const [stats, setStats] = useState<SetStats>(() => blankSet(players))
   const [remoteOther, setRemoteOther] = useState<SetStats | null>(null)
-  const [panel, setPanel] = useState<Role>('servers') // which panel is shown in solo mode
+  const [scores, setScores] = useState<Record<string, number>>({})
 
   const pushTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
 
@@ -94,7 +166,6 @@ export default function ServePassDrill({ players, onSave, onCancel }: Props) {
       setCode(c)
       setMode(json.role)
       setScreen('drill')
-      setPanel(json.role)
     } catch (e) {
       setSetupError(e instanceof Error ? e.message : 'Could not join that session.')
     } finally {
@@ -110,7 +181,6 @@ export default function ServePassDrill({ players, onSave, onCancel }: Props) {
 
   function startAfterCreate() {
     setScreen('drill')
-    if (mode !== 'solo') setPanel(mode)
   }
 
   // ── Live sync (paired only) ─────────────────────────────────────────────────
@@ -178,6 +248,11 @@ export default function ServePassDrill({ players, onSave, onCancel }: Props) {
       }
       pushStats(updated)
       return updated
+    })
+    setScores(prev => {
+      const current = prev[playerId] ?? SCORE_START
+      const next = Math.max(SCORE_MIN, Math.min(SCORE_MAX, current + scoreDelta(rating)))
+      return { ...prev, [playerId]: next }
     })
   }
 
@@ -300,7 +375,9 @@ export default function ServePassDrill({ players, onSave, onCancel }: Props) {
 
   // ── Drill screen ──────────────────────────────────────────────────────────
 
-  const showPanel: Role = mode === 'solo' ? panel : mode
+  // Only ever read in the paired branch below, where mode is guaranteed to
+  // already be 'servers' or 'passers' (never 'solo').
+  const showPanel = mode as Role
 
   const otherRepCount = (() => {
     if (mode === 'solo' || !remoteOther) return null
@@ -329,71 +406,29 @@ export default function ServePassDrill({ players, onSave, onCancel }: Props) {
         </div>
       )}
 
-      {mode === 'solo' && (
-        <div className="flex shrink-0 border-b border-white/10">
-          {(['servers', 'passers'] as Role[]).map(r => (
-            <button key={r} onClick={() => setPanel(r)}
-              className={`tap-btn flex-1 py-3 text-sm font-bold ${panel === r ? 'text-vr-300 border-b-2 border-vr-500' : 'text-gray-500'}`}>
-              {r === 'servers' ? '🎾 Servers' : '🙌 Passers'}
-            </button>
-          ))}
+      {mode !== 'solo' && (
+        <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 pb-8">
+          {showPanel === 'servers'
+            ? players.map(p => <ServerCard key={p.id} p={p} ps={stats[p.id] ?? EMPTY_STATS()} onTap={bumpServe} />)
+            : players.map(p => <PasserCard key={p.id} p={p} ps={stats[p.id] ?? EMPTY_STATS()} score={scores[p.id] ?? SCORE_START} onTap={bumpPass} />)}
         </div>
       )}
 
-      <div className="flex-1 overflow-y-auto p-3 flex flex-col gap-2 pb-8">
-        {showPanel === 'servers' ? (
-          players.map(p => {
-            const ps = stats[p.id] ?? EMPTY_STATS()
-            const pct = ps.serveAttempts > 0 ? Math.round(((ps.serveAttempts - ps.serveErrors) / ps.serveAttempts) * 100) : null
-            return (
-              <div key={p.id} className="bg-navy-800 border border-white/10 rounded-2xl p-3 flex items-center gap-3">
-                <div className="flex-1 min-w-0">
-                  <p className="text-white font-bold text-sm truncate">#{p.number} {p.name}</p>
-                  <p className="text-gray-500 text-xs">
-                    {ps.serveAttempts} srv · {ps.aces} ace{ps.aces === 1 ? '' : 's'} · {ps.serveErrors} err
-                    {pct !== null && ` · ${pct}%`}
-                  </p>
-                </div>
-                <div className="flex gap-1.5 shrink-0">
-                  <button onClick={() => bumpServe(p.id, 'ace')}
-                    className="tap-btn px-3 py-2.5 rounded-xl text-xs font-bold bg-yellow-900/40 border border-yellow-600/50 text-yellow-300">
-                    Ace
-                  </button>
-                  <button onClick={() => bumpServe(p.id, 'in')}
-                    className="tap-btn px-3 py-2.5 rounded-xl text-xs font-bold bg-navy-700 border border-white/10 text-gray-300">
-                    In
-                  </button>
-                  <button onClick={() => bumpServe(p.id, 'error')}
-                    className="tap-btn px-3 py-2.5 rounded-xl text-xs font-bold bg-red-900/40 border border-red-600/50 text-red-300">
-                    Err
-                  </button>
-                </div>
-              </div>
-            )
-          })
-        ) : (
-          players.map(p => {
-            const ps = stats[p.id] ?? EMPTY_STATS()
-            const avg = ps.passAttempts > 0 ? (ps.passRatingTotal / ps.passAttempts).toFixed(1) : '—'
-            return (
-              <div key={p.id} className="bg-navy-800 border border-white/10 rounded-2xl p-3 flex items-center gap-3">
-                <div className="flex-1 min-w-0">
-                  <p className="text-white font-bold text-sm truncate">#{p.number} {p.name}</p>
-                  <p className="text-gray-500 text-xs">{avg} avg · {ps.passAttempts} pass{ps.passAttempts === 1 ? '' : 'es'}</p>
-                </div>
-                <div className="flex gap-1.5 shrink-0">
-                  {PASS_RATINGS.map(r => (
-                    <button key={r.value} onClick={() => bumpPass(p.id, r.value)}
-                      className={`tap-btn w-9 h-9 rounded-xl text-sm font-black border ${r.color}`}>
-                      {r.label}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )
-          })
-        )}
-      </div>
+      {/* Solo mode: servers and passers side by side, both always live —
+          "sides" so a coach running the drill alone can see and tap either
+          role without switching tabs. */}
+      {mode === 'solo' && (
+        <div className="flex-1 flex overflow-hidden">
+          <div className="flex-1 overflow-y-auto border-r border-white/10 p-2 flex flex-col gap-2 pb-8 min-w-0">
+            <p className="text-vr-300 text-xs font-bold uppercase tracking-widest text-center py-1 shrink-0">🎾 Servers</p>
+            {players.map(p => <ServerCard key={p.id} p={p} ps={stats[p.id] ?? EMPTY_STATS()} onTap={bumpServe} compact />)}
+          </div>
+          <div className="flex-1 overflow-y-auto p-2 flex flex-col gap-2 pb-8 min-w-0">
+            <p className="text-cyan-300 text-xs font-bold uppercase tracking-widest text-center py-1 shrink-0">🙌 Passers</p>
+            {players.map(p => <PasserCard key={p.id} p={p} ps={stats[p.id] ?? EMPTY_STATS()} score={scores[p.id] ?? SCORE_START} onTap={bumpPass} compact />)}
+          </div>
+        </div>
+      )}
     </div>
   )
 }
