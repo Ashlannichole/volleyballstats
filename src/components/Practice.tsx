@@ -370,6 +370,7 @@ function SessionDetail({
                 </div>
               </div>
               {svp.winner === null && <p className="text-gray-500 text-xs text-center mb-3">No winner recorded for this drill.</p>}
+              {svp.repsGoal !== undefined && <p className="text-gray-600 text-[10px] text-center mb-3">Target: {svp.repsGoal} reps</p>}
               <div className="overflow-x-auto">
                 <table className="w-full text-sm min-w-[440px]">
                   <thead>

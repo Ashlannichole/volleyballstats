@@ -116,10 +116,18 @@ export default function ServersVsPassersDrill({ players, matches, practices, pre
   const [passerScore, setPasserScore] = useState(0)
   const [history, setHistory] = useState<RepEvent[]>([])
   const [winner, setWinner] = useState<'servers' | 'passers' | null>(null)
+  const [repsGoal, setRepsGoal] = useState<number | null>(50)
 
   function playerById(id: string) { return players.find(p => p.id === id) }
   const serverPlayers = serverTeam.playerIds.map(playerById).filter((p): p is Player => !!p)
   const passerPlayers = passerTeam.playerIds.map(playerById).filter((p): p is Player => !!p)
+
+  // A rep is "done" once it has a resolved outcome — an ace/error stands on
+  // its own, a pass rating resolves the "In" serve that came before it. The
+  // "In" tap itself doesn't count yet; it's just waiting on the pass rating.
+  const repCount = history.filter(h => h.kind === 'pass' || h.serveOutcome !== 'in').length
+  const goalReached = repsGoal !== null && repCount >= repsGoal
+  const aheadTeam = serverScore === passerScore ? null : serverScore > passerScore ? 'servers' : 'passers'
 
   function tapServe(playerId: string, outcome: ServeOutcome) {
     const { serverDelta, passerDelta } = outcome === 'ace' ? aceDelta() : outcome === 'error' ? errorDelta() : { serverDelta: 0, passerDelta: 0 }
@@ -202,7 +210,7 @@ export default function ServersVsPassersDrill({ players, matches, practices, pre
       notes: '',
       scrimmages: [stats],
       drillType: 'servers_vs_passers',
-      serversVsPassers: { serverTeam, passerTeam, serverScore, passerScore, winner },
+      serversVsPassers: { serverTeam, passerTeam, serverScore, passerScore, winner, repsGoal: repsGoal ?? undefined },
     })
   }
 
@@ -235,6 +243,37 @@ export default function ServersVsPassersDrill({ players, matches, practices, pre
             : 'Auto-split by season stats.'}
           {' '}Only each team's own names show up in its own role — switch anytime without losing stats.
         </p>
+
+        {/* Reps goal: Pass Challenge-style target rep count, then compare scores */}
+        <div className="bg-navy-800 border border-white/10 rounded-2xl p-3 mt-2">
+          <div className="flex items-center justify-between gap-2 mb-1.5">
+            <p className="text-gray-500 text-xs font-bold uppercase tracking-widest">🎯 Reps Goal</p>
+            {repsGoal !== null ? (
+              <div className="flex items-center gap-1.5">
+                <input type="number" min={1} value={repsGoal}
+                  onChange={e => setRepsGoal(Math.max(1, Number(e.target.value) || 1))}
+                  className="w-16 bg-navy-700 border border-white/20 rounded-lg px-2 py-1 text-white text-sm text-center outline-none focus:border-pb-500" />
+                <button onClick={() => setRepsGoal(null)} className="tap-btn text-gray-500 text-[11px]">No Goal</button>
+              </div>
+            ) : (
+              <button onClick={() => setRepsGoal(50)} className="tap-btn text-vr-300 text-[11px] font-bold">Set a Goal</button>
+            )}
+          </div>
+          {repsGoal !== null && (
+            <>
+              <div className="h-2 rounded-full bg-navy-700 overflow-hidden">
+                <div className="h-full bg-vr-500 rounded-full transition-all" style={{ width: `${Math.min(100, (repCount / repsGoal) * 100)}%` }} />
+              </div>
+              <p className="text-gray-500 text-[10px] text-center mt-1">
+                {repCount} / {repsGoal} reps
+                {goalReached && (
+                  aheadTeam ? ` · 🎯 Goal reached — ${aheadTeam === 'servers' ? serverTeam.name : passerTeam.name} ahead ${Math.max(serverScore, passerScore)}–${Math.min(serverScore, passerScore)}`
+                  : ' · 🎯 Goal reached — tied'
+                )}
+              </p>
+            </>
+          )}
+        </div>
       </div>
 
       {/* Side-by-side: serving team left, passing team right */}

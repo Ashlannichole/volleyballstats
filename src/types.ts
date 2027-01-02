@@ -159,6 +159,7 @@ export interface ServersVsPassers {
   serverScore: number
   passerScore: number
   winner: 'servers' | 'passers' | null   // null = tie / not recorded, doesn't count toward anyone's record
+  repsGoal?: number   // optional target rep count the coach set for this session, Pass Challenge-style
 }
 
 export interface PracticeSession {
