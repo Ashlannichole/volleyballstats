@@ -4,7 +4,6 @@ import { EMPTY_STATS, POSITION_LABELS, POSITION_COLORS } from '../types'
 import { mergeStats, killPct, passAvg } from '../utils/statsHelpers'
 import { loadTeamSplit, saveTeamSplit } from '../utils/storage'
 import LiveGame from './LiveGame'
-import ServePassDrill from './ServePassDrill'
 import ThreeBallDrill from './ThreeBallDrill'
 import PassChallengeDrill from './PassChallengeDrill'
 import TeamGameDrill from './TeamGameDrill'
@@ -571,7 +570,6 @@ function SessionDetail({
 export default function Practice({ players, matches, sessions, onSave, onDelete }: Props) {
   const [detail, setDetail] = useState<PracticeSession | null>(null)
   const [scrimmageActive, setScrimmageActive] = useState(false)
-  const [drillActive, setDrillActive] = useState(false)
   const [threeBallActive, setThreeBallActive] = useState(false)
   const [passChallengeActive, setPassChallengeActive] = useState(false)
   const [teamGameActive, setTeamGameActive] = useState(false)
@@ -670,11 +668,6 @@ export default function Practice({ players, matches, sessions, onSave, onDelete 
     setScrimmageActive(false)
   }
 
-  function handleSaveDrill(session: PracticeSession) {
-    onSave(tagGuests(session))
-    setDrillActive(false)
-  }
-
   function handleSaveThreeBall(session: PracticeSession) {
     onSave(tagGuests(session))
     setThreeBallActive(false)
@@ -733,17 +726,6 @@ export default function Practice({ players, matches, sessions, onSave, onDelete 
           onSavePractice={handleSavePractice}
         />
       </div>
-    )
-  }
-
-  // ── Serve & Pass drill ─────────────────────────────────────────────────
-  if (drillActive) {
-    return (
-      <ServePassDrill
-        players={todaysRoster}
-        onSave={handleSaveDrill}
-        onCancel={() => setDrillActive(false)}
-      />
     )
   }
 
@@ -945,18 +927,6 @@ export default function Practice({ players, matches, sessions, onSave, onDelete 
             <div className="border-t border-white/10 my-4" />
 
             <p className="text-gray-400 text-sm mb-4">
-              Track a focused serve-vs-pass drill: who's acing/erring on serve, and how each passer is rating. Works solo on one iPad, or pair two iPads — one on servers, one on passers.
-            </p>
-            <button
-              onClick={() => setDrillActive(true)}
-              className="tap-btn w-full bg-navy-600 border border-vr-500/40 text-white font-bold py-4 rounded-xl text-base"
-            >
-              Start Serve & Pass Drill 🎾
-            </button>
-
-            <div className="border-t border-white/10 my-4" />
-
-            <p className="text-gray-400 text-sm mb-4">
               Fast-paced 3-ball scrimmage: tap a girl's spot on the court grid, then tap what happened (Pass/Serve/Attack). Works solo, or pair two iPads — each tracks its own 6 on court, merged into one session when either of you ends it.
             </p>
             <button
@@ -1018,7 +988,7 @@ export default function Practice({ players, matches, sessions, onSave, onDelete 
             <div className="border-t border-white/10 my-4" />
 
             <p className="text-gray-400 text-sm mb-4">
-              Servers vs Passers (2 teams of 5): ace or a 1-pass scores servers, a 3-pass scores passers, a missed serve scores passers, a 0-pass costs passers. Tracks each girl's serve/pass reps toward her season stats.
+              Servers vs Passers: split into a serving team and a passing team — only their own names show up under their own role, so there's no mixing up who's doing what. Tap freely as reps happen; ace or a 1-pass scores the servers, a 3-pass scores the passers, a missed serve scores the passers, a 0-pass costs the passers. Switch sides anytime mid-session. Tracks each girl's serve/pass reps toward her season stats.
             </p>
             <button
               onClick={() => setServersVsPassersActive(true)}
